@@ -1,8 +1,18 @@
-# Pareto Amp — Release Notes: `v0.2.2-s3-usb-autoswitch` (`44.1 kHz` & `48 kHz` Low-Latency USB Audio + Auto-Switch)
+# Pareto Amp — Release Notes: `v0.2.3-s3-usb-onboarding` (`48 kHz` Low-Latency USB Audio, USB Default & Full Onboarding)
 
-This release adds **low-latency (~43 ms) USB Audio Class 2.0 (UAC2) stereo playback** over the ESP32-S3-N16R8 native USB OTG PHY (`GPIO 19/20`, internal USB-Serial-JTAG released when USB mode starts) while keeping the UART bridge (`CH343`, `GPIO 43/44`) dedicated to console logs and firmware flashing, along with a dedicated **USB + Auto-Switch** arbitration mode.
+**Default factory firmware on `feat/usb-autoswitch`:** [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) (`48 kHz` Windows host → `44.1 kHz` I2S/DSP, `~43 ms` latency, `11,665,408` bytes).
 
-Two prebuilt factory firmware variants are included. **Source default on `feat/usb-autoswitch` is `48 kHz` (`S3-USB-Audio-Autoswitch-48k.bin`)**, which avoids Windows shared-mixer resampling latency; the native `44.1 kHz` 1:1 variant is also provided.
+## What's New in `v0.2.3-s3-usb-onboarding`
+
+- **`48 kHz` UAC2 Low-Latency Build Promoted to Default:** Keeps Windows WASAPI shared-mixer resampling off the host latency path (`~43 ms` total = `23.2 ms` `8 × 128` I2S DMA + `20.4 ms` PSRAM ring buffer), with `.bcdDevice = 0x0102`.
+- **USB Mode Is Default After Flashing (`AudioSource::Usb`):** Fresh-flashed S3 devices boot directly into USB Soundcard mode (`idf_config_manager.cpp`, `idf_http_server.cpp`).
+- **One-Step Wi-Fi Onboarding (`SETUP_HTML` & `#/wifi` SPA):**
+  - Added **Hostname** (`[a-z0-9-]`), **Slave friendly name to hostname** switch, **Friendly name**, **Snapserver** (`host` or `host:port`, default `1704`), and **Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays** (pre-enabled in AP onboarding so USB + Auto-Switch is active immediately after reboot).
+  - `POST /api/wifi/commit` applies all settings before reboot and auto-redirects the browser to **`http://<hostname>.local/`** (no manual ARP lookup needed).
+- **Windows Captive Portal Fixes (`msftconnecttest.com/redirect` & RFC 8910/8908):**
+  - Fixed AP DNS (`WifiManager::dnsTask_`) to answer only `A`/`IN` queries with `192.168.4.1` and return `NOERROR` (`ANCOUNT=0`) for `AAAA` (`28`) / `HTTPS` (`65`) instead of mismatched `A` records.
+  - Enabled RFC 8910 **DHCP Option 114** (`ESP_NETIF_CAPTIVEPORTAL_URI` → `http://192.168.4.1/.well-known/captive-portal`) with compliant `application/captive+json` responses pointing to `http://192.168.4.1/setup`.
+  - Redirected `/redirect` and `/fwlink` (`302 Found` → `http://192.168.4.1/setup`), bounced external `Host:` traffic in AP-only mode to `http://192.168.4.1/setup`, served `SETUP_HTML` on `/` in AP-only mode (`Open full controls` → `/index.html#/overview`), and raised `CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048`.
 
 ---
 
@@ -51,9 +61,9 @@ Two prebuilt factory firmware variants are included. **Source default on `feat/u
 ## Flashing (from `0x0`)
 
 ```bash
-# 44.1 kHz native 1:1 (~43 ms):
-esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3-USB-Audio-Autoswitch-44k1.bin
-
-# 48 kHz Windows host → 44.1 kHz I2S (~43 ms):
+# Default (v0.2.3, 48 kHz Windows host → 44.1 kHz I2S, ~43 ms, USB default + full onboarding):
 esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3-USB-Audio-Autoswitch-48k.bin
+
+# Legacy v0.2.2 44.1 kHz native 1:1 test image (pre-onboarding update):
+esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3-USB-Audio-Autoswitch-44k1.bin
 ```
