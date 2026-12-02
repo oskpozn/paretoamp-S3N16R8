@@ -2135,7 +2135,7 @@ static esp_err_t handle_post_wifi_commit(httpd_req_t* req) {
     cJSON_AddStringToObject(out, "ip_url", ip_url);
   }
   esp_err_t e = send_json(req, out);
-  scheduleRestart(400);
+  scheduleRestart(1200);
   return e;
 }
 

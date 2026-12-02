@@ -141,9 +141,10 @@ input[readonly]{opacity:.7}
   <div id="busy" class="card busy">
     <div class="spinner"></div>
     <div id="busymsg">Checking credentials…</div>
-    <p class="muted">Reconnecting to <span id="targetssid">your network</span> — opening <a id="redir" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all;font-weight:600">device</a> in <span id="cd">2</span> s.</p>
-    <p id="altwrap" class="muted" style="display:none;margin-top:6px">Also at: <a id="redir_alt" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all"></a></p>
-    <p id="cna_hint" class="muted" style="display:none;margin-top:10px;font-size:12px">On Android/iOS, if this Wi-Fi popup closes or stays blank after switching networks, open your browser to the address above.</p>
+    <p class="muted">Reconnecting to <span id="targetssid">your network</span> — opening <a id="redir" href="/" style="color:#8aa890;word-break:break-all;font-weight:600">device</a> in <span id="cd">8</span> s.</p>
+    <p id="altwrap" class="muted" style="display:none;margin-top:6px">Also at: <a id="redir_alt" href="/" style="color:#8aa890;word-break:break-all"></a></p>
+    <button type="button" id="copybtn" style="margin-top:12px;background:#24282c;border:1px solid #434a52">Copy address</button>
+    <p id="cna_hint" class="muted" style="display:none;margin-top:10px;font-size:12px">On Android/iOS, hold-to-copy or tap <strong>Copy address</strong>, then open it in Chrome/Safari if this Wi-Fi popup closes.</p>
   </div>
   <p id="foot" class="muted" style="margin-top:16px">
     <a href="/index.html#/overview" style="color:#8aa890">Open full controls</a>
@@ -255,10 +256,29 @@ input[readonly]{opacity:.7}
         var url=(!isWin&&ipUrl)?ipUrl:mdnsUrl;
         var altUrl=(!isWin&&ipUrl)?mdnsUrl:ipUrl;
         var altWrap=document.getElementById('altwrap'),redirAlt=document.getElementById('redir_alt'),
-            foot=document.getElementById('foot'),cnaHint=document.getElementById('cna_hint');
+            foot=document.getElementById('foot'),cnaHint=document.getElementById('cna_hint'),
+            copyBtn=document.getElementById('copybtn');
         function setUrls(u,a){
           redir.href=u;redir.textContent=u;
           if(a&&a!==u){redirAlt.href=a;redirAlt.textContent=a;altWrap.style.display=''}
+        }
+        function copyText(txt){
+          if(navigator.clipboard&&navigator.clipboard.writeText){
+            navigator.clipboard.writeText(txt).catch(function(){});
+          }
+          var ta=document.createElement('textarea');
+          ta.value=txt;ta.setAttribute('readonly','');
+          ta.style.position='fixed';ta.style.opacity='0';
+          document.body.appendChild(ta);ta.select();
+          try{document.execCommand('copy')}catch(_e){}
+          document.body.removeChild(ta);
+        }
+        if(copyBtn){
+          copyBtn.onclick=function(){
+            copyText(url);
+            copyBtn.textContent='Copied: '+url;
+            setTimeout(function(){copyBtn.textContent='Copy address'},2000);
+          };
         }
         setUrls(url,altUrl);
         if(!isWin&&cnaHint)cnaHint.style.display='';
@@ -276,10 +296,18 @@ input[readonly]{opacity:.7}
               altUrl=(!isWin&&ipUrl)?mdnsUrl:ipUrl;
               setUrls(url,altUrl);
             }
-            var n=2,done=false;cd.textContent=n;
-            function go(){if(done)return;done=true;try{window.open(url,'_blank','noopener')}catch(_e){}window.location.href=url}
+            var n=8,done=false;cd.textContent=n;
+            function go(){if(done)return;done=true;window.location.href=url}
+            function probeOne(u){
+              var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+              var to=ctrl?setTimeout(function(){ctrl.abort()},900):null;
+              return fetch(u+'api/status',{mode:'no-cors',cache:'no-store',signal:ctrl?ctrl.signal:undefined})
+                .then(function(){if(to)clearTimeout(to);clearInterval(t);url=u;go()})
+                .catch(function(){if(to)clearTimeout(to)});
+            }
             var t=setInterval(function(){
               n--;cd.textContent=Math.max(0,n);
+              if(n<=4&&n>0)probeOne(url);
               if(n<=0){clearInterval(t);go()}
             },1000);
           });
