@@ -45,7 +45,6 @@ constexpr uint32_t kAirplayPrefillMs = 240;
 constexpr uint32_t kAirplayLowWaterMs = 40;
 // Must match init_i2s() in idf_main.cpp: 16 * 512 frames @ 44.1 kHz (~185.8 ms).
 constexpr uint32_t kI2sDmaLatencyMs = (16U * 512U * 1000U) / geelen::SAMPLE_RATE;
-constexpr uint32_t kTotalOutputLatencyMs = kAirplayPrefillMs + kI2sDmaLatencyMs;
 
 // PSRAM RTP reorder backing buffer passed to rtp_init via RAOP_SETUP:
 // 384 frames * 1408 bytes (352 stereo s16 samples) = ~528 KiB (~3.07 s),
@@ -67,6 +66,13 @@ struct StageSlot {
 
 geelen::AudioEngine* s_engine = nullptr;
 ConfigManager* s_cfg = nullptr;
+
+static inline uint32_t airplayDmaLatencyMs() {
+  return s_engine ? s_engine->dmaLatencyMs() : kI2sDmaLatencyMs;
+}
+static inline uint32_t airplayTotalLatencyMs() {
+  return kAirplayPrefillMs + airplayDmaLatencyMs();
+}
 
 struct raop_ctx_s* s_raop = nullptr;
 uint8_t* s_rtp_backing = nullptr;
@@ -177,7 +183,7 @@ bool on_raop_cmd(raop_event_t event, ...) {
         if (!voiceFeedbackActive()) s_engine->flush();
       }
       ESP_LOGI(TAG, "RAOP_SETUP (prefill=%ums dma=%ums)",
-               (unsigned)kAirplayPrefillMs, (unsigned)kI2sDmaLatencyMs);
+               (unsigned)kAirplayPrefillMs, (unsigned)airplayDmaLatencyMs());
       break;
     }
 
@@ -354,7 +360,8 @@ void airplay_task(void*) {
 
     const uint32_t gen = s_flush_gen.load(std::memory_order_acquire);
     const uint32_t now = now_ms();
-    const uint32_t target_feed = slot.playtime_ms - kTotalOutputLatencyMs;
+    const uint32_t total_lat_ms = airplayTotalLatencyMs();
+    const uint32_t target_feed = slot.playtime_ms - total_lat_ms;
     const int32_t wait_ms = (int32_t)(target_feed - now);
 
     if (s_sync_gate_armed.load(std::memory_order_acquire)) {
@@ -372,7 +379,7 @@ void airplay_task(void*) {
       s_sync_gate_armed.store(false, std::memory_order_release);
       ESP_LOGI(TAG, "sync gate released (playtime=%lu now=%lu total_lat=%lu ms)",
                (unsigned long)slot.playtime_ms, (unsigned long)now,
-               (unsigned long)kTotalOutputLatencyMs);
+               (unsigned long)total_lat_ms);
     } else {
       if ((int32_t)(now - slot.playtime_ms) > 40) {
         stage_pop();

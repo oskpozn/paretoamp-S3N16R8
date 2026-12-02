@@ -243,11 +243,23 @@ static bool init_i2s() {
   // Increase DMA buffering to tolerate bursty A2DP delivery + WiFi/BT coexist jitter.
   // Defaults (6 * 240 frames) are only ~33ms of audio at 44.1kHz stereo 16-bit.
   // Keep this moderate so BT controller can still allocate internal RAM.
-  // (~185ms: 16 * 512 frames). If `i2s_channel_write` often returns ESP_ERR_TIMEOUT (263)
-  // with written=0, try raising dma_desc_num / dma_frame_num (RAM tradeoff) or check
-  // Wi‑Fi/BT coexistence and core pinning — see audio_task vs other high-priority work.
-  chan_cfg.dma_desc_num = 16;
-  chan_cfg.dma_frame_num = 512;
+  const bool usb_low_latency =
+      (g_cfg.getAudioSource() == geelen_idf::AudioSource::Usb);
+  if (usb_low_latency) {
+    // Low-latency USB soundcard DMA (~23.2 ms: 8 * 128 frames @ 44.1 kHz); AudioEngine's PSRAM
+    // ring still buffers 240-750 ms for AirPlay/Spotify/Snapcast in USB + Auto-Switch.
+    chan_cfg.dma_desc_num = 8;
+    chan_cfg.dma_frame_num = 128;
+  } else {
+    // (~185ms: 16 * 512 frames). If `i2s_channel_write` often returns ESP_ERR_TIMEOUT (263)
+    // with written=0, try raising dma_desc_num / dma_frame_num (RAM tradeoff) or check
+    // Wi-Fi/BT coexistence and core pinning — see audio_task vs other high-priority work.
+    chan_cfg.dma_desc_num = 16;
+    chan_cfg.dma_frame_num = 512;
+  }
+  g_engine.setDmaLatencyMs((uint32_t)(((uint64_t)chan_cfg.dma_desc_num *
+                                       (uint64_t)chan_cfg.dma_frame_num * 1000ULL) /
+                                      (uint64_t)geelen::SAMPLE_RATE));
   // When the engine stops writing (source went idle, Snapcast stream dropped,
   // A2DP paused) the DMA descriptors must NOT keep looping their last
   // contents — that's what caused the "sine wave that won't stop until the

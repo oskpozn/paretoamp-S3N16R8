@@ -82,6 +82,8 @@ class AudioEngine {
   void flush();
   void setPrefillConfig(uint32_t prefill_ms, uint32_t low_water_ms);
   uint32_t prefillMs() const { return prefill_ms_.load(std::memory_order_relaxed); }
+  void setDmaLatencyMs(uint32_t ms) { dma_latency_ms_.store(ms, std::memory_order_relaxed); }
+  uint32_t dmaLatencyMs() const { return dma_latency_ms_.load(std::memory_order_relaxed); }
 
   bool isRunning() const { return running_; }
   /** True while `process()` is actively draining the ring to I2S — i.e. past
@@ -149,6 +151,7 @@ class AudioEngine {
 
   std::atomic<uint32_t> prefill_ms_{AUDIO_PREFILL_MS};
   std::atomic<uint32_t> low_water_ms_{AUDIO_LOW_WATER_MS};
+  std::atomic<uint32_t> dma_latency_ms_{(16U * 512U * 1000U) / SAMPLE_RATE};
 
   /** Atomic so producers (`AudioEngine::isOutputActive()` callers on other
    *  tasks) can observe the prefill→playing transition without taking
