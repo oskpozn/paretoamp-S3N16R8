@@ -187,11 +187,10 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
     return;
   }
 
-  int32_t ppm = (kHostRateHz == (uint32_t)geelen::SAMPLE_RATE)
-                    ? ((err * 2000) / 8192)
-                    : ((err * 20000) / 8192);
-  if (ppm > 5000) ppm = 5000;
-  if (ppm < -5000) ppm = -5000;
+  // Keep software drift slope gentle (±2000 ppm) so pitch remains imperceptible while fb_ppm tracks clock.
+  int32_t ppm = (err * 2000) / 8192;
+  if (ppm > 2000) ppm = 2000;
+  if (ppm < -2000) ppm = -2000;
   s_step_adj_q16 = (uint32_t)((1 << 16) + (int32_t)((int64_t)ppm * (1 << 16) / 1000000LL));
 
   size_t w_frames = 0;
