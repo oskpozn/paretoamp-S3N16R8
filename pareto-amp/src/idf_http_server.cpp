@@ -141,7 +141,7 @@ input[readonly]{opacity:.7}
   <div id="busy" class="card busy">
     <div class="spinner"></div>
     <div id="busymsg">Checking credentials…</div>
-    <p class="muted">Reconnecting to <span id="targetssid">your network</span> — opening <a id="redir" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all;font-weight:600">device</a> in <span id="cd">5</span> s.</p>
+    <p class="muted">Reconnecting to <span id="targetssid">your network</span> — opening <a id="redir" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all;font-weight:600">device</a> in <span id="cd">2</span> s.</p>
     <p id="altwrap" class="muted" style="display:none;margin-top:6px">Also at: <a id="redir_alt" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all"></a></p>
     <p id="cna_hint" class="muted" style="display:none;margin-top:10px;font-size:12px">On Android/iOS, if this Wi-Fi popup closes or stays blank after switching networks, open your browser to the address above.</p>
   </div>
@@ -276,18 +276,10 @@ input[readonly]{opacity:.7}
               altUrl=(!isWin&&ipUrl)?mdnsUrl:ipUrl;
               setUrls(url,altUrl);
             }
-            var n=5,done=false;cd.textContent=n;
-            function go(){if(done)return;done=true;window.location.href=url}
-            function probeOne(u){
-              var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-              var to=ctrl?setTimeout(function(){ctrl.abort()},900):null;
-              return fetch(u+'api/status',{mode:'no-cors',cache:'no-store',signal:ctrl?ctrl.signal:undefined})
-                .then(function(){if(to)clearTimeout(to);clearInterval(t);url=u;go()})
-                .catch(function(){if(to)clearTimeout(to)});
-            }
+            var n=2,done=false;cd.textContent=n;
+            function go(){if(done)return;done=true;try{window.open(url,'_blank','noopener')}catch(_e){}window.location.href=url}
             var t=setInterval(function(){
               n--;cd.textContent=Math.max(0,n);
-              if(n<=3&&n>0)probeOne(url);
               if(n<=0){clearInterval(t);go()}
             },1000);
           });

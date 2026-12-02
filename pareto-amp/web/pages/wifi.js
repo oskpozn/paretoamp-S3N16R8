@@ -185,7 +185,7 @@ export default function Wifi({ api, toast }) {
       const url = (!isWin && ipUrl) ? ipUrl : mdnsUrl;
       setRedirectUrl(url);
       startedCountdown = true;
-      setCountdown(5);
+      setCountdown(2);
     } catch (e) {
       toast && toast(`Validate failed: ${e.message || e}`, "err", 5000);
     } finally {
@@ -199,15 +199,9 @@ export default function Wifi({ api, toast }) {
     if (countdown == null) return;
     const targetUrl = redirectUrl || `http://${normHostname(hostname || "geelen-audio") || "geelen-audio"}.local/`;
     if (countdown <= 0) {
+      try { window.open(targetUrl, "_blank", "noopener"); } catch (_) {}
       window.location.href = targetUrl;
       return;
-    }
-    if (countdown <= 3) {
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const to = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
-      fetch(`${targetUrl}api/status`, { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
-        .then(() => { if (to) clearTimeout(to); window.location.href = targetUrl; })
-        .catch(() => { if (to) clearTimeout(to); });
     }
     const t = setTimeout(() => setCountdown((n) => (n == null ? null : n - 1)), 1000);
     return () => clearTimeout(t);
