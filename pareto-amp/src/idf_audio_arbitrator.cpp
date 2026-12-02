@@ -29,8 +29,8 @@ constexpr uint32_t kAirplayPrefillMs = 240;
 constexpr uint32_t kAirplayLowWaterMs = 40;
 constexpr uint32_t kSpotifyPrefillMs = 300;
 constexpr uint32_t kSpotifyLowWaterMs = 60;
-constexpr uint32_t kUsbPrefillMs = 100;
-constexpr uint32_t kUsbLowWaterMs = 25;
+constexpr uint32_t kUsbPrefillMs = 120;
+constexpr uint32_t kUsbLowWaterMs = 30;
 
 geelen::AudioEngine* s_engine = nullptr;
 ConfigManager* s_cfg = nullptr;

@@ -24,6 +24,8 @@
  *
  */
 
+#include <stdio.h>
+#include <string.h>
 #include "tusb.h"
 #include "uac_descriptors.h"
 
@@ -103,6 +105,19 @@ char const *string_desc_arr [] = {
 #endif
 };
 
+static char s_uac_product[32] = {0};
+static char s_uac_serial[24] = {0};
+
+void uac_device_set_identity(const char *product_name, const char *serial_num)
+{
+    if (product_name && product_name[0]) {
+        snprintf(s_uac_product, sizeof(s_uac_product), "%s", product_name);
+    }
+    if (serial_num && serial_num[0]) {
+        snprintf(s_uac_serial, sizeof(s_uac_serial), "%s", serial_num);
+    }
+}
+
 static uint16_t _desc_str[32];
 
 // Invoked when received GET STRING DESCRIPTOR request
@@ -123,6 +138,11 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
         }
 
         const char *str = string_desc_arr[index];
+        if ((index == 2 || index == 4 || index == 5) && s_uac_product[0]) {
+            str = s_uac_product;
+        } else if (index == 3 && s_uac_serial[0]) {
+            str = s_uac_serial;
+        }
 
         // Cap at max char
         chr_count = (uint8_t) strlen(str);

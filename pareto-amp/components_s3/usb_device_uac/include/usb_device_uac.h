@@ -46,6 +46,11 @@ typedef struct  {
  */
 esp_err_t uac_device_init(uac_device_config_t *config);
 
+/**
+ * @brief Override USB string descriptors (product/interface name and serial) before uac_device_init().
+ */
+void uac_device_set_identity(const char *product_name, const char *serial_num);
+
 #ifdef __cplusplus
 }
 #endif

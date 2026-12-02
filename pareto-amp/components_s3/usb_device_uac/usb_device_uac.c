@@ -397,7 +397,7 @@ bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received, uint8_t fu
      *        of a new audio transmission. At this point, the FIFO data is cleared, and a segment
      *        of data is buffered in the I2S.
      */
-    if (now - last_time > 100 * CONFIG_UAC_SPK_NEW_PLAY_INTERVAL) {
+    if (now - last_time > (int64_t)1000 * CONFIG_UAC_SPK_NEW_PLAY_INTERVAL) {
         new_play = true;
         tud_audio_n_clear_ep_out_ff(func_id);
     }
@@ -410,14 +410,35 @@ bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received, uint8_t fu
     if (new_play) {
         /*!< Buffer a segment of data in the I2S and control the data size to be half of the UAC FIFO size. */
         bytes_require = SPK_INTERVAL_MS * s_uac_device->spk_bytes_per_ms / 2;
-        if (bytes_remained < bytes_require) {
+        if (bytes_remained < (int)bytes_require) {
             return true;
         }
         new_play = false;
     }
 
-    s_uac_device->spk_data_size = tud_audio_n_read(func_id, s_uac_device->spk_buf, bytes_require);
-    xTaskNotifyGive(s_uac_device->spk_task_handle);
+    // Drain available audio directly into output_cb without racing usb_spk_task over spk_buf.
+    const size_t frame_sz = SPEAK_CHANNEL_NUM * CFG_TUD_AUDIO_FUNC_1_FORMAT_1_N_BYTES_PER_SAMPLE_RX;
+    while (bytes_remained >= (int)bytes_require) {
+        size_t chunk = (size_t)bytes_remained;
+        if (chunk > sizeof(s_uac_device->spk_buf)) {
+            chunk = sizeof(s_uac_device->spk_buf);
+        }
+        if (frame_sz > 0) {
+            chunk -= chunk % frame_sz;
+        }
+        if (chunk == 0) {
+            break;
+        }
+        int got = tud_audio_n_read(func_id, s_uac_device->spk_buf, (uint16_t)chunk);
+        if (got <= 0) {
+            break;
+        }
+        if (s_uac_device->spk_active && s_uac_device->user_cfg.output_cb) {
+            s_uac_device->user_cfg.output_cb((uint8_t *)s_uac_device->spk_buf, (size_t)got, s_uac_device->user_cfg.cb_ctx);
+        }
+        bytes_remained = tud_audio_n_available(func_id);
+        bytes_require = s_uac_device->spk_bytes_per_ms;
+    }
     return true;
 }
 

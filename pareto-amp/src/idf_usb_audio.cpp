@@ -24,6 +24,7 @@
 
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "driver/usb_serial_jtag.h"
 #include "soc/soc.h"
@@ -37,6 +38,7 @@
 #include "freertos/idf_additions.h"
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <cstdlib>
 
@@ -68,6 +70,7 @@ uint8_t s_dump_buf[256];
 
 std::atomic<bool> s_up{false};
 std::atomic<bool> s_streaming{false};
+std::atomic<bool> s_streaming_evt_pending{false};
 std::atomic<uint64_t> s_last_pcm_us{0};
 std::atomic<bool> s_pcm_flush{false};
 
@@ -93,18 +96,26 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void* /*ctx*/) {
 
   s_last_pcm_us.store((uint64_t)esp_timer_get_time(), std::memory_order_relaxed);
   bool was = s_streaming.exchange(true, std::memory_order_relaxed);
-  if (!was) eventPost(EV_USB_STREAMING, nullptr, 0);
+  if (!was) s_streaming_evt_pending.store(true, std::memory_order_release);
 
   if (voiceFeedbackActive() ||
       (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb))) {
     return ESP_OK;
   }
 
-  const size_t space = xStreamBufferSpacesAvailable(s_pcm_sb) & ~(size_t)3;
   const size_t want = len & ~(size_t)3;
-  const size_t n = want < space ? want : space;
-  if (n > 0) {
-    (void)xStreamBufferSend(s_pcm_sb, buf, n, 0);
+  if (want == 0) return ESP_OK;
+
+  if (xPortInIsrContext()) {
+    BaseType_t hpw = pdFALSE;
+    (void)xStreamBufferSendFromISR(s_pcm_sb, buf, want, &hpw);
+    if (hpw == pdTRUE) portYIELD_FROM_ISR();
+  } else {
+    const size_t space = xStreamBufferSpacesAvailable(s_pcm_sb) & ~(size_t)3;
+    const size_t n = want < space ? want : space;
+    if (n > 0) {
+      (void)xStreamBufferSend(s_pcm_sb, buf, n, 0);
+    }
   }
   return ESP_OK;
 }
@@ -151,15 +162,12 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
   if (in_frames < 1) return;
 
   const size_t fill = s_engine->bufferedFrames();
-  const size_t cap = geelen::RING_BUF_SAMPLES;
-  const size_t target = ((size_t)geelen::SAMPLE_RATE * s_engine->prefillMs()) / 1000U + 2048U;
-  if (cap > 0) {
-    int32_t err = (int32_t)fill - (int32_t)target;
-    int32_t ppm = (err * 20000) / (int32_t)cap;
-    if (ppm > 20000) ppm = 20000;
-    if (ppm < -20000) ppm = -20000;
-    s_step_adj_q16 = (uint32_t)((1 << 16) + (int32_t)((int64_t)ppm * (1 << 16) / 1000000LL));
-  }
+  const size_t target = ((size_t)geelen::SAMPLE_RATE * s_engine->prefillMs()) / 1000U + 1024U;
+  int32_t err = (int32_t)fill - (int32_t)target;
+  int32_t ppm = (err * 20000) / 8192;
+  if (ppm > 15000) ppm = 15000;
+  if (ppm < -15000) ppm = -15000;
+  s_step_adj_q16 = (uint32_t)((1 << 16) + (int32_t)((int64_t)ppm * (1 << 16) / 1000000LL));
 
   size_t w_frames = 0;
   size_t consumed = 0;
@@ -219,6 +227,10 @@ void pumpTask(void* /*arg*/) {
   ESP_LOGI(TAG, "usb_pump up (core 0, prio 10, host %u Hz -> %u Hz)",
            (unsigned)kHostRateHz, (unsigned)geelen::SAMPLE_RATE);
   for (;;) {
+    if (s_streaming_evt_pending.exchange(false, std::memory_order_acquire)) {
+      eventPost(EV_USB_STREAMING, nullptr, 0);
+    }
+
     if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb)) {
       drainSb();
       prefix = 0;
@@ -262,9 +274,14 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
   if (!engine) return false;
   s_engine = engine;
   s_cfg = cfg;
-  // usb_device_uac owns TinyUSB string descriptors (Kconfig product
-  // "Pareto Amp"). Identity device_name is logged; runtime override would
-  // need a forked descriptor table.
+  const char* prod_name = (device_name && device_name[0]) ? device_name : kDefaultDeviceName;
+  uint8_t mac[6] = {0};
+  char serial_hex[16] = {0};
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+    snprintf(serial_hex, sizeof(serial_hex), "%02X%02X%02X%02X%02X%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  }
+  uac_device_set_identity(prod_name, serial_hex);
 
   releaseUsbSerialJtag();
 
@@ -276,7 +293,7 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
       ESP_LOGE(TAG, "StreamBuffer storage alloc failed");
       return false;
     }
-    s_pcm_sb = xStreamBufferCreateStatic(kPcmSbBytes, 4, s_pcm_sb_storage, &s_pcm_sb_struct);
+    s_pcm_sb = xStreamBufferCreateStatic(kPcmSbBytes, 384, s_pcm_sb_storage, &s_pcm_sb_struct);
     if (!s_pcm_sb) {
       ESP_LOGE(TAG, "StreamBuffer create failed");
       return false;
@@ -284,7 +301,7 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
   }
 
   // Low-latency PC soundcard prefill (arbitrator updates this dynamically on handoff).
-  s_engine->setPrefillConfig(100, 25);
+  s_engine->setPrefillConfig(120, 30);
 
   if (xTaskCreatePinnedToCore(pumpTask, "usb_pump", 4096, nullptr, 10, nullptr, 0) != pdPASS) {
     ESP_LOGE(TAG, "usb_pump task create failed");
