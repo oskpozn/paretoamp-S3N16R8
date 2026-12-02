@@ -179,10 +179,13 @@ export default function Wifi({ api, toast }) {
       };
       if (supportsUsb) payload.usb_auto_switch = !!usbAutoSwitch;
       const c = await api.commitWifi(payload);
-      const url = (c && c.redirect_url) || `http://${effHost}.local/`;
+      const isWin = /Windows/i.test(navigator.userAgent || "");
+      const mdnsUrl = (c && c.redirect_url) || `http://${effHost}.local/`;
+      const ipUrl = (c && c.ip_url) || (r && r.ip ? `http://${r.ip}/` : "");
+      const url = (!isWin && ipUrl) ? ipUrl : mdnsUrl;
       setRedirectUrl(url);
       startedCountdown = true;
-      setCountdown(15);
+      setCountdown(5);
     } catch (e) {
       toast && toast(`Validate failed: ${e.message || e}`, "err", 5000);
     } finally {
@@ -191,7 +194,7 @@ export default function Wifi({ api, toast }) {
     }
   }
 
-  // Reboot countdown + auto-redirect to http://<hostname>.local/.
+  // Reboot countdown + auto-redirect (mDNS on Windows, probed STA IP elsewhere).
   useEffect(() => {
     if (countdown == null) return;
     const targetUrl = redirectUrl || `http://${normHostname(hostname || "geelen-audio") || "geelen-audio"}.local/`;
@@ -199,10 +202,12 @@ export default function Wifi({ api, toast }) {
       window.location.href = targetUrl;
       return;
     }
-    if (countdown <= 8 && countdown % 2 === 0) {
-      fetch(`${targetUrl}api/status`, { mode: "no-cors", cache: "no-store" })
-        .then(() => { window.location.href = targetUrl; })
-        .catch(() => {});
+    if (countdown <= 3) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const to = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
+      fetch(`${targetUrl}api/status`, { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+        .then(() => { if (to) clearTimeout(to); window.location.href = targetUrl; })
+        .catch(() => { if (to) clearTimeout(to); });
     }
     const t = setTimeout(() => setCountdown((n) => (n == null ? null : n - 1)), 1000);
     return () => clearTimeout(t);

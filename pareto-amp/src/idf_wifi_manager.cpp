@@ -552,6 +552,7 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
   probing_ = true;
   probe_state_ = WifiProbeState::Probing;
   probe_ok_ = false;
+  probe_ip_[0] = '\0';
   probe_disc_reason_ = 0;
   xEventGroupClearBits((EventGroupHandle_t)event_group_,
                        WIFI_CONNECTED_BIT | WIFI_GOT_IP_BIT | WIFI_FAIL_BIT);
@@ -584,6 +585,7 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
                   (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 24) & 0xff));
     std::strncpy(probe_ssid_, ssid, sizeof(probe_ssid_) - 1);
     std::strncpy(probe_pass_, pass ? pass : "", sizeof(probe_pass_) - 1);
+    std::strncpy(probe_ip_, out->ip, sizeof(probe_ip_) - 1);
     probe_ok_ = true;
     probe_state_ = WifiProbeState::Ok;
   } else if ((bits & WIFI_FAIL_BIT) != 0) {

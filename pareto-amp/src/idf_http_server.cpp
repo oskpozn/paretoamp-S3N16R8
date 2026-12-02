@@ -141,9 +141,11 @@ input[readonly]{opacity:.7}
   <div id="busy" class="card busy">
     <div class="spinner"></div>
     <div id="busymsg">Checking credentials…</div>
-    <p class="muted">Reconnect your phone/laptop to your Wi-Fi. Joining <span id="targetssid">your network</span> — redirecting to <a id="redir" href="/" style="color:#8aa890;word-break:break-all">device</a> in <span id="cd">15</span> s.</p>
+    <p class="muted">Reconnecting to <span id="targetssid">your network</span> — opening <a id="redir" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all;font-weight:600">device</a> in <span id="cd">5</span> s.</p>
+    <p id="altwrap" class="muted" style="display:none;margin-top:6px">Also at: <a id="redir_alt" href="/" target="_blank" rel="noopener" style="color:#8aa890;word-break:break-all"></a></p>
+    <p id="cna_hint" class="muted" style="display:none;margin-top:10px;font-size:12px">On Android/iOS, if this Wi-Fi popup closes or stays blank after switching networks, open your browser to the address above.</p>
   </div>
-  <p class="muted" style="margin-top:16px">
+  <p id="foot" class="muted" style="margin-top:16px">
     <a href="/index.html#/overview" style="color:#8aa890">Open full controls</a>
     — volume, EQ, audio routing, and the rest of the amp UI at 192.168.4.1.
   </p>
@@ -247,22 +249,45 @@ input[readonly]{opacity:.7}
           return;
         }
         busymsg.textContent='Wi-Fi credentials validated. Saving and rebooting…';
-        var url='http://'+hVal+'.local/';
-        redir.href=url;redir.textContent=url;
+        var isWin=/Windows/i.test(navigator.userAgent||'');
+        var mdnsUrl='http://'+hVal+'.local/';
+        var ipUrl=(x.j&&x.j.ip)?('http://'+x.j.ip+'/'):'';
+        var url=(!isWin&&ipUrl)?ipUrl:mdnsUrl;
+        var altUrl=(!isWin&&ipUrl)?mdnsUrl:ipUrl;
+        var altWrap=document.getElementById('altwrap'),redirAlt=document.getElementById('redir_alt'),
+            foot=document.getElementById('foot'),cnaHint=document.getElementById('cna_hint');
+        function setUrls(u,a){
+          redir.href=u;redir.textContent=u;
+          if(a&&a!==u){redirAlt.href=a;redirAlt.textContent=a;altWrap.style.display=''}
+        }
+        setUrls(url,altUrl);
+        if(!isWin&&cnaHint)cnaHint.style.display='';
+        if(foot)foot.style.display='none';
         f.style.display='none';busy.classList.add('show');tg.textContent=ssid;
         var payload={hostname:hVal,device_name:nVal,snapcast_host:snap.value.trim()};
         if(usbRow.style.display!=='none')payload.usb_auto_switch=!!usbAsw.checked;
         return fetch('/api/wifi/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
           .then(function(r2){return r2.json().catch(function(){return {}})})
           .then(function(c){
-            if(c&&c.redirect_url){url=c.redirect_url;redir.href=url;redir.textContent=url}
-            var n=15,done=false;cd.textContent=n;
+            if(c){
+              if(c.redirect_url)mdnsUrl=c.redirect_url;
+              if(c.ip_url)ipUrl=c.ip_url;
+              url=(!isWin&&ipUrl)?ipUrl:mdnsUrl;
+              altUrl=(!isWin&&ipUrl)?mdnsUrl:ipUrl;
+              setUrls(url,altUrl);
+            }
+            var n=5,done=false;cd.textContent=n;
             function go(){if(done)return;done=true;window.location.href=url}
+            function probeOne(u){
+              var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+              var to=ctrl?setTimeout(function(){ctrl.abort()},900):null;
+              return fetch(u+'api/status',{mode:'no-cors',cache:'no-store',signal:ctrl?ctrl.signal:undefined})
+                .then(function(){if(to)clearTimeout(to);clearInterval(t);url=u;go()})
+                .catch(function(){if(to)clearTimeout(to)});
+            }
             var t=setInterval(function(){
               n--;cd.textContent=Math.max(0,n);
-              if(n<=8 && n%2===0){
-                fetch(url+'api/status',{mode:'no-cors',cache:'no-store'}).then(function(){clearInterval(t);go()}).catch(function(){});
-              }
+              if(n<=3&&n>0)probeOne(url);
               if(n<=0){clearInterval(t);go()}
             },1000);
           });

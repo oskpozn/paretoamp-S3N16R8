@@ -2119,11 +2119,21 @@ static esp_err_t handle_post_wifi_commit(httpd_req_t* req) {
   char redir_url[HOSTNAME_MAX + 24] = {0};
   snprintf(redir_url, sizeof(redir_url), "http://%s.local/", eff_host);
 
+  const char* sta_ip = s_wifi_mgr->probeIp();
+  char ip_url[32] = {0};
+  if (sta_ip && sta_ip[0]) {
+    snprintf(ip_url, sizeof(ip_url), "http://%s/", sta_ip);
+  }
+
   cJSON* out = cJSON_CreateObject();
   cJSON_AddBoolToObject(out, "ok", true);
   cJSON_AddBoolToObject(out, "reboot", true);
   cJSON_AddStringToObject(out, "hostname", eff_host);
   cJSON_AddStringToObject(out, "redirect_url", redir_url);
+  if (sta_ip && sta_ip[0]) {
+    cJSON_AddStringToObject(out, "ip", sta_ip);
+    cJSON_AddStringToObject(out, "ip_url", ip_url);
+  }
   esp_err_t e = send_json(req, out);
   scheduleRestart(800);
   return e;
