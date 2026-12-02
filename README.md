@@ -165,7 +165,7 @@ chunk_ms = 20
 
 ## Documentation
 
-- [Changelog & Release Notes](docs/changes.md) — Consolidated history (`v0.2.0` → `v0.2.3-s3-usb-onboarding`)
+- [Changelog & Release Notes](docs/changes.md) — Consolidated history (`v0.2.0` → `v0.2.4`)
 - [Architecture](docs/architecture.md) · [Audio Modes](docs/audio_modes.md) · [Control Plane](docs/control_plane.md)
 - [Wi-Fi Onboarding](docs/wifi_onboarding.md) · [Using the Firmware](docs/using-firmware.md) · [Operating Guide](docs/operating_guide.md) · [User Guide](docs/user-guide.md)
 - [Board Variants](docs/board_variants.md) · [Development](docs/development.md) · [Roadmap](docs/roadmap.md)
