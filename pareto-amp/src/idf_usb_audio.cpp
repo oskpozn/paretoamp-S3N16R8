@@ -14,6 +14,7 @@
 #if HAL_HAS_USB_AUDIO
 
 #include "audio_engine.h"
+#include "idf_audio_arbitrator.h"
 #include "idf_config_manager.h"
 #include "idf_events.h"
 #include "idf_identity.h"
@@ -81,7 +82,15 @@ void releaseUsbSerialJtag() {
 
 esp_err_t uacOutputCb(uint8_t* buf, size_t len, void* /*ctx*/) {
   if (!buf || len == 0 || !s_pcm_sb) return ESP_OK;
-  if (voiceFeedbackActive()) return ESP_OK;
+
+  s_last_pcm_us.store((uint64_t)esp_timer_get_time(), std::memory_order_relaxed);
+  bool was = s_streaming.exchange(true, std::memory_order_relaxed);
+  if (!was) eventPost(EV_USB_STREAMING, nullptr, 0);
+
+  if (voiceFeedbackActive() ||
+      (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb))) {
+    return ESP_OK;
+  }
 
   const size_t space = xStreamBufferSpacesAvailable(s_pcm_sb) & ~(size_t)3;
   const size_t want = len & ~(size_t)3;
@@ -89,20 +98,19 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void* /*ctx*/) {
   if (n > 0) {
     (void)xStreamBufferSend(s_pcm_sb, buf, n, 0);
   }
-  s_last_pcm_us.store((uint64_t)esp_timer_get_time(), std::memory_order_relaxed);
-  bool was = s_streaming.exchange(true, std::memory_order_relaxed);
-  if (!was) eventPost(EV_USB_STREAMING, nullptr, 0);
   return ESP_OK;
 }
 
 void uacMuteCb(uint32_t mute, void* /*ctx*/) {
   if (!s_cfg) return;
+  if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb)) return;
   s_cfg->setMuted(mute != 0);
   if (&on_volume_changed) on_volume_changed();
 }
 
 void uacVolumeCb(uint32_t volume, void* /*ctx*/) {
   if (!s_cfg) return;
+  if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb)) return;
   // usb_device_uac maps Feature Unit dB to ~0–100. Values above 100 are
   // either a host overshoot or a negative-dB int truncated to uint32_t.
   uint8_t pct = 100;
@@ -129,6 +137,7 @@ void drainSb() {
 void resampleAndFeed(const uint8_t* data, uint32_t len) {
   if (!s_engine || !data || len < 4) return;
   if (voiceFeedbackActive()) return;
+  if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb)) return;
 
   const int16_t* in = reinterpret_cast<const int16_t*>(data);
   const size_t in_frames = (len / sizeof(int16_t)) / 2;
@@ -136,7 +145,7 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
 
   const size_t fill = s_engine->bufferedFrames();
   const size_t cap = geelen::RING_BUF_SAMPLES;
-  const size_t target = geelen::SAMPLE_RATE;
+  const size_t target = ((size_t)geelen::SAMPLE_RATE * s_engine->prefillMs()) / 1000U + 2048U;
   if (cap > 0) {
     int32_t err = (int32_t)fill - (int32_t)target;
     int32_t ppm = (err * 20000) / (int32_t)cap;
@@ -203,9 +212,17 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
 void pumpTask(void* /*arg*/) {
   uint8_t buf[1024];
   size_t prefix = 0;
-  ESP_LOGI(TAG, "usb_pump up (core 1, prio 12, host %u Hz -> %u Hz)",
+  ESP_LOGI(TAG, "usb_pump up (core 0, prio 10, host %u Hz -> %u Hz)",
            (unsigned)kHostRateHz, (unsigned)geelen::SAMPLE_RATE);
   for (;;) {
+    if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::Usb)) {
+      drainSb();
+      prefix = 0;
+      resetResample();
+      vTaskDelay(pdMS_TO_TICKS(20));
+      continue;
+    }
+
     if (s_pcm_flush.exchange(false, std::memory_order_relaxed)) {
       drainSb();
       prefix = 0;
@@ -255,8 +272,11 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
     }
   }
 
-  if (xTaskCreatePinnedToCoreWithCaps(pumpTask, "usb_pump", 4096, nullptr, 12, nullptr, 1,
-                                      MALLOC_CAP_SPIRAM) != pdPASS) {
+  // Low-latency PC soundcard prefill (arbitrator updates this dynamically on handoff).
+  s_engine->setPrefillConfig(100, 25);
+
+  if (xTaskCreatePinnedToCoreWithCaps(pumpTask, "usb_pump", 4096, nullptr, 10, nullptr, 0,
+                                      MALLOC_CAP_INTERNAL) != pdPASS) {
     ESP_LOGE(TAG, "usb_pump task create failed");
     return false;
   }

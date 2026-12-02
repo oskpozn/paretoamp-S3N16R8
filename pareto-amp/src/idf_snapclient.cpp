@@ -17,6 +17,7 @@
 
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
@@ -24,7 +25,9 @@
 
 #include "cJSON.h"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace geelen_idf {
@@ -139,12 +142,33 @@ void Snapclient::disconnect() {
     close(fd);
   }
   connected_.store(false, std::memory_order_release);
+  active_chunk_streak_ = 0;
+  last_nonzero_ms_ = 0;
+  if (silence_arb_ && arbitrator().isActive() && arbitrator().canFeed(ArbOwner::Snapclient)) {
+    arbitrator().releaseOwnership(ArbOwner::Snapclient);
+  }
 }
 
 void Snapclient::requestDisconnect() {
   const int fd = sock_.load(std::memory_order_acquire);
   if (fd >= 0) {
     shutdown(fd, SHUT_RDWR);
+  }
+}
+
+void Snapclient::applyCachedVolume() {
+  if (!engine_ || !have_server_volume_) return;
+  const uint8_t effective = last_muted_ ? 0 : last_volume_;
+  engine_->setVolume(effective);
+}
+
+void Snapclient::checkSilenceRelease(int64_t now_ms) {
+  if (!silence_arb_ || !arbitrator().isActive()) return;
+  if (!arbitrator().canFeed(ArbOwner::Snapclient)) return;
+  constexpr int64_t kSnapSilenceIdleMs = 3000;
+  if (last_nonzero_ms_ > 0 && (now_ms - last_nonzero_ms_) >= kSnapSilenceIdleMs) {
+    active_chunk_streak_ = 0;
+    arbitrator().releaseOwnership(ArbOwner::Snapclient);
   }
 }
 
@@ -174,11 +198,17 @@ void Snapclient::applyServerSettings(const char* json, size_t len) {
   if (cJSON_IsBool(mut)) {
     last_muted_ = cJSON_IsTrue(mut);
   }
+  have_server_volume_ = true;
 
   const uint8_t effective = last_muted_ ? 0 : last_volume_;
-  engine_->setVolume(effective);
-  ESP_LOGI(TAG, "ServerSettings applied: volume=%u muted=%d (effective=%u)",
-           (unsigned)last_volume_, (int)last_muted_, (unsigned)effective);
+  if (!silence_arb_ || !arbitrator().isActive() || arbitrator().canFeed(ArbOwner::Snapclient)) {
+    engine_->setVolume(effective);
+    ESP_LOGI(TAG, "ServerSettings applied: volume=%u muted=%d (effective=%u)",
+             (unsigned)last_volume_, (int)last_muted_, (unsigned)effective);
+  } else {
+    ESP_LOGI(TAG, "ServerSettings cached while background: volume=%u muted=%d",
+             (unsigned)last_volume_, (int)last_muted_);
+  }
 
   cJSON_Delete(root);
 }
@@ -213,7 +243,10 @@ void Snapclient::tick() {
         // SO_RCVTIMEO fired mid-header. If we already have some bytes, stay
         // put and keep reading — otherwise return so the outer loop can
         // notice disconnect() requests from the UI/config path.
-        if (have == 0) return;
+        if (have == 0) {
+          checkSilenceRelease(esp_timer_get_time() / 1000LL);
+          return;
+        }
         continue;
       }
       // EBADF / ECONNRESET / ... — the caller disconnected us, or the peer
@@ -264,6 +297,7 @@ void Snapclient::tick() {
 
   uint32_t remaining = payload_size;
   size_t ts_consumed = 0;  // only meaningful for WireChunk
+  bool chunk_has_audio = false;
   while (remaining > 0) {
     const size_t want = remaining > READ_BUF_SIZE ? READ_BUF_SIZE : remaining;
     const int n = recv(sock_, buf_, want, 0);
@@ -272,8 +306,7 @@ void Snapclient::tick() {
 
     if (type != geelen::SNAPCAST_MSG_WIRE_CHUNK) continue;
 
-    // Skip past the 8-byte tv (sec, usec) prefix that heads every
-    // WireChunk payload. `ts_consumed` accumulates across split recvs.
+    // Skip past the 12/8-byte tv prefix that heads every WireChunk payload.
     size_t off = 0;
     if (ts_consumed < geelen::SNAPCAST_WIRE_CHUNK_TS_SIZE) {
       const size_t ts_left =
@@ -285,13 +318,47 @@ void Snapclient::tick() {
       off = ts_left;
       ts_consumed = geelen::SNAPCAST_WIRE_CHUNK_TS_SIZE;
     }
-    // Single source of truth for "voice prompt owns the ring": gate on it so
-    // WireChunks don't splice into the middle of "Snapcast mode" / mode-clip,
-    // and check the audio arbitrator so a preempted Snapclient never writes
-    // trailing PCM into AirPlay/DLNA's ring buffer.
-    if (!geelen_idf::voiceFeedbackActive() &&
-        arbitrator().canFeed(ArbOwner::Snapclient)) {
-      engine_->feedPCM(buf_ + off, (size_t)n - off);
+
+    const size_t pcm_len = (size_t)n - off;
+    if (silence_arb_ && pcm_len >= 2) {
+      const uint8_t* p = buf_ + off;
+      for (size_t i = 0; i + 1 < pcm_len; i += 2) {
+        int16_t s = 0;
+        std::memcpy(&s, p + i, sizeof(s));
+        if (s > 16 || s < -16) {
+          chunk_has_audio = true;
+          break;
+        }
+      }
+    }
+
+    if (!geelen_idf::voiceFeedbackActive() && pcm_len > 0) {
+      if (arbitrator().canFeed(ArbOwner::Snapclient)) {
+        engine_->feedPCM(buf_ + off, pcm_len);
+      } else if (silence_arb_ && chunk_has_audio && active_chunk_streak_ >= 2) {
+        // Preemption on the final slice of a streak so audio starts immediately.
+        if (arbitrator().requestOwnership(ArbOwner::Snapclient)) {
+          last_nonzero_ms_ = esp_timer_get_time() / 1000LL;
+          applyCachedVolume();
+          engine_->feedPCM(buf_ + off, pcm_len);
+        }
+      }
+    }
+  }
+
+  if (silence_arb_ && type == geelen::SNAPCAST_MSG_WIRE_CHUNK) {
+    const int64_t now_ms = esp_timer_get_time() / 1000LL;
+    if (chunk_has_audio) {
+      last_nonzero_ms_ = now_ms;
+      if (active_chunk_streak_ < 255) active_chunk_streak_++;
+      if (!arbitrator().canFeed(ArbOwner::Snapclient) && active_chunk_streak_ >= 3) {
+        if (arbitrator().requestOwnership(ArbOwner::Snapclient)) {
+          applyCachedVolume();
+        }
+      }
+    } else {
+      active_chunk_streak_ = 0;
+      checkSilenceRelease(now_ms);
     }
   }
 }

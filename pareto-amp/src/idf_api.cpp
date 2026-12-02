@@ -431,6 +431,7 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddBoolToObject(root, "supports_airplay", HAL_HAS_AIRPLAY ? true : false);
   cJSON_AddBoolToObject(root, "supports_spotify", HAL_HAS_SPOTIFY ? true : false);
   cJSON_AddBoolToObject(root, "auto_switch", cfg->getAutoSwitchEnabled());
+  cJSON_AddBoolToObject(root, "usb_auto_switch", cfg->getUsbAutoSwitchEnabled());
   cJSON_AddStringToObject(root, "active_owner",
                           arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
   cJSON_AddBoolToObject(root, "voice_feedback", cfg->getVoiceFeedbackEnabled());
@@ -992,25 +993,46 @@ static esp_err_t handle_post_autoswitch(httpd_req_t* req) {
   cJSON* body = parse_body(req);
   if (!body) return ESP_FAIL;
 
-  const bool enabled = jbool(body, "enabled", cfg->getAutoSwitchEnabled());
+  const cJSON* usb_sw_j = cJSON_GetObjectItemCaseSensitive(body, "usb_auto_switch");
+  const bool has_usb = cJSON_IsBool(usb_sw_j);
+  const bool usb_en = has_usb ? cJSON_IsTrue(usb_sw_j) : cfg->getUsbAutoSwitchEnabled();
+
+  const cJSON* snap_en_j = cJSON_GetObjectItemCaseSensitive(body, "enabled");
+  const bool has_snap = cJSON_IsBool(snap_en_j);
+  const bool enabled = has_snap ? cJSON_IsTrue(snap_en_j) : cfg->getAutoSwitchEnabled();
   cJSON_Delete(body);
 
-  cfg->setAutoSwitchEnabled(enabled);
-  cfg->save();
-  arbitrator().setEnabled(enabled);
-#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
-  if (enabled && cfg->getAudioSource() == AudioSource::Network) {
-    dlna::start(req->handle, cfg);
+  bool reboot = false;
+  if (has_usb) {
+    const bool prev_usb = cfg->getUsbAutoSwitchEnabled();
+    cfg->setUsbAutoSwitchEnabled(usb_en);
+    if (cfg->getAudioSource() == AudioSource::Usb && prev_usb != usb_en) {
+      reboot = true;
+    }
   }
+  if (has_snap || !has_usb) {
+    cfg->setAutoSwitchEnabled(enabled);
+    if (cfg->getAudioSource() == AudioSource::Network) {
+      arbitrator().setEnabled(enabled);
+#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
+      if (enabled) dlna::start(req->handle, cfg);
 #endif
+    }
+  }
+  cfg->save();
 
-  ESP_LOGI(TAG, "Auto-switch=%s (active_owner=%s)",
-           enabled ? "enabled" : "disabled", arbitrator().stateName());
+  ESP_LOGI(TAG, "Auto-switch: net=%d usb=%d reboot=%d (active_owner=%s)",
+           (int)enabled, (int)usb_en, (int)reboot, arbitrator().stateName());
 
   cJSON* rj = cJSON_CreateObject();
-  cJSON_AddBoolToObject(rj, "enabled", enabled);
-  cJSON_AddStringToObject(rj, "active_owner", arbitrator().stateName());
-  return send_json(req, rj);
+  cJSON_AddBoolToObject(rj, "enabled", cfg->getAutoSwitchEnabled());
+  cJSON_AddBoolToObject(rj, "usb_auto_switch", cfg->getUsbAutoSwitchEnabled());
+  cJSON_AddBoolToObject(rj, "reboot", reboot);
+  cJSON_AddStringToObject(rj, "active_owner",
+                          arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
+  esp_err_t ok = send_json(req, rj);
+  if (reboot) scheduleRestart(800);
+  return ok;
 }
 
 // ---- /api/wifi/power-save (Phase 5) ---------------------------------------

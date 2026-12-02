@@ -66,6 +66,8 @@ function modeLabel(mode) {
   if (mode === "dlna") return "DLNA renderer";
   if (mode === "test_tone") return "Test bench";
   if (mode === "usb") return "USB audio";
+  if (mode === "airplay") return "AirPlay 1";
+  if (mode === "spotify") return "Spotify Connect";
   return mode || "—";
 }
 
@@ -348,6 +350,58 @@ export default function Overview({ api, navigate, toast }) {
             onClick=${pairNew}>
             ${pairBusy ? "…" : "Pair new device"}
           </button>
+        </div>`
+      : ""}
+
+    ${state.mode === "usb" || state.source === 4
+      ? html`
+        <div class="card" style="margin-top:var(--sp-4)">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3);">
+            <div class="card__title">USB audio</div>
+            ${state.usb_auto_switch && state.active_owner
+              ? html`<span class=${"pill " + (state.active_owner === "usb" ? "" : state.active_owner === "grace" ? "pill--warn" : "pill--ok")}>
+                  ${state.active_owner === "usb"
+                    ? "USB soundcard"
+                    : state.active_owner === "snapclient"
+                      ? "Snapcast active"
+                      : state.active_owner === "airplay"
+                        ? "AirPlay active"
+                        : state.active_owner === "dlna"
+                          ? "DLNA active"
+                          : state.active_owner === "spotify"
+                            ? "Spotify active"
+                            : "Grace wait (8 s)"}
+                </span>`
+              : ""}
+          </div>
+          <dl class="kv" style="margin-top:var(--sp-3)">
+            <dt>USB host</dt><dd>${state.usb?.connected ? "Connected" : "Waiting"}</dd>
+            <dt>Playback</dt><dd>${state.usb?.streaming ? "Streaming" : "Idle"}</dd>
+            <dt>Sample rate</dt><dd>${state.usb?.rate_hz ? `${(state.usb.rate_hz / 1000).toFixed(0)} kHz` : "48 kHz"} stereo</dd>
+          </dl>
+          <label style="display:flex; align-items:center; gap: var(--sp-3); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line);">
+            <span class="switch">
+              <input
+                type="checkbox"
+                checked=${!!state.usb_auto_switch}
+                onChange=${async (e) => {
+                  const next = e.target.checked;
+                  try {
+                    const r = await api.setUsbAutoSwitch(next);
+                    if (r.reboot) {
+                      toast && toast("Rebooting to apply USB mode…", "warn", 6000);
+                    } else {
+                      toast && toast(next ? "USB + Auto-Switch enabled" : "USB soundcard-only mode", "ok");
+                    }
+                  } catch (err) {
+                    toast && toast(String(err), "err");
+                  }
+                }}
+              />
+              <span class="switch__slider"></span>
+            </span>
+            <span>USB + Auto-Switch (Snapcast / AirPlay / DLNA / Spotify)</span>
+          </label>
         </div>`
       : ""}
 

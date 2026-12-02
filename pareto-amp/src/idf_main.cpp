@@ -505,9 +505,12 @@ extern "C" void app_main(void) {
   // before netif has an IP and send_alive_burst() then spews a useless
   // 0.0.0.0 LOCATION until the next announce interval.
 #if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
+  const bool usb_autoswitch =
+      HAL_HAS_USB_AUDIO && (src == geelen_idf::AudioSource::Usb) && g_cfg.getUsbAutoSwitchEnabled();
   const bool auto_dlna =
-      (src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled();
+      ((src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled()) || usb_autoswitch;
 #else
+  const bool usb_autoswitch = false;
   const bool auto_dlna = false;
 #endif
   if ((g_cfg.getDlnaEnabled() || auto_dlna) &&
@@ -584,23 +587,19 @@ extern "C" void app_main(void) {
   g_cfg.getSnapcastHost(host, sizeof(host));
   const bool snap_on = host[0] != '\0';
 
-  if (src == geelen_idf::AudioSource::TestTone) {
-    BaseType_t ok = xTaskCreatePinnedToCore(test_tone_after_voice_task, "tt-after-voice", 3072, nullptr,
-                                            4, nullptr, 1);
-    if (ok != pdPASS) {
-      ESP_LOGW("geelen", "tt-after-voice task failed; starting test tone without voice wait");
-      geelen_idf::testToneStart(&g_engine, &g_cfg);
-    }
-  } else if (src == geelen_idf::AudioSource::Network) {
+  const auto start_arb_and_snap = [&](geelen_idf::ArbOwner def_owner) {
 #if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
     geelen_idf::ArbHooks arb_hooks{};
-    arb_hooks.stop_snapclient = []() { g_snap.requestDisconnect(); };
+    if (def_owner == geelen_idf::ArbOwner::Snapclient) {
+      arb_hooks.stop_snapclient = []() { g_snap.requestDisconnect(); };
+    }
     arb_hooks.stop_airplay_session = &geelen_idf::airplayStopSession;
     arb_hooks.set_airplay_enabled = &geelen_idf::airplaySetEnabled;
     arb_hooks.stop_dlna_playback = &geelen_idf::dlna::stopPlayback;
     arb_hooks.stop_spotify_session = &geelen_idf::spotifyStopSession;
     arb_hooks.set_spotify_enabled = &geelen_idf::spotifySetEnabled;
-    geelen_idf::arbitrator().init(&g_engine, &g_cfg, arb_hooks);
+    arb_hooks.restore_local_volume = []() { apply_volume_from_cfg(); };
+    geelen_idf::arbitrator().init(&g_engine, &g_cfg, arb_hooks, def_owner);
 #if HAL_HAS_AIRPLAY
     if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {
       ESP_LOGW("geelen", "AirPlay background listener failed to start");
@@ -613,22 +612,17 @@ extern "C" void app_main(void) {
 #endif
 #endif
     if (snap_on) {
-      ESP_LOGI("geelen", "Snapclient loop starting -> %s:%u", host,
-               (unsigned)g_cfg.getSnapcastPort());
+      ESP_LOGI("geelen", "Snapclient loop starting -> %s:%u (default=%s)", host,
+               (unsigned)g_cfg.getSnapcastPort(),
+               def_owner == geelen_idf::ArbOwner::Usb ? "usb" : "snapclient");
     } else {
       ESP_LOGW("geelen",
-               "Source=Network but no Snapcast host configured yet; the snap "
-               "task will idle until one is saved via POST /api/snapcast (or "
-               "the Snapcast section of the Web UI).");
+               "Snapcast host not configured yet; the snap task will idle until "
+               "one is saved via POST /api/snapcast (or the Snapcast section of the Web UI).");
     }
     g_snap.setEngine(&g_engine);
+    g_snap.setSilenceArbitration(def_owner == geelen_idf::ArbOwner::Usb);
 
-    // Snapclient task:
-    //
-    //   while (true):
-    //     if paused by arbitrator: disconnect (with cooldown) and wait
-    //     if not connected: read host/port from NVS, enforce 3s cooldown, connect
-    //     else:             tick() — blocks in recv() until bytes arrive
     xTaskCreatePinnedToCore(
         [](void*) {
           char h[geelen_idf::SNAPCAST_HOST_MAX];
@@ -678,6 +672,19 @@ extern "C" void app_main(void) {
           }
         },
         "snap", 4096, nullptr, 5, nullptr, 1);
+  };
+
+  if (src == geelen_idf::AudioSource::TestTone) {
+    BaseType_t ok = xTaskCreatePinnedToCore(test_tone_after_voice_task, "tt-after-voice", 3072, nullptr,
+                                            4, nullptr, 1);
+    if (ok != pdPASS) {
+      ESP_LOGW("geelen", "tt-after-voice task failed; starting test tone without voice wait");
+      geelen_idf::testToneStart(&g_engine, &g_cfg);
+    }
+  } else if (src == geelen_idf::AudioSource::Network) {
+    start_arb_and_snap(geelen_idf::ArbOwner::Snapclient);
+  } else if (usb_autoswitch) {
+    start_arb_and_snap(geelen_idf::ArbOwner::Usb);
   } else if (src == geelen_idf::AudioSource::AirPlay) {
     ESP_LOGI("geelen", "AirPlay 1 (RAOP) mode starting");
     if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Geelen Audio contributors
 //
-// Unified in-place Audio Arbitrator (Network mode).
+// Unified in-place Audio Arbitrator (Network mode & USB + Auto-Switch mode).
 //
-// Coordinates AudioEngine ownership among Snapclient (default), AirPlay 1,
-// DLNA, and Spotify Connect without rebooting, including an 8-second grace
-// timer before resuming Snapclient after playback stops.
+// Coordinates AudioEngine ownership among a default fallback owner (Snapclient
+// in Network mode, or Usb soundcard in USB + Auto-Switch mode) and active
+// network sources (AirPlay 1, DLNA, Spotify Connect, or non-silent Snapclient)
+// without rebooting, including an 8-second grace timer after direct casts stop.
 
 #pragma once
 
@@ -25,6 +26,7 @@ enum class ArbOwner : uint8_t {
   AirPlay = 1,
   DLNA = 2,
   Spotify = 3,
+  Usb = 4,
 };
 
 enum class ArbState : uint8_t {
@@ -33,6 +35,7 @@ enum class ArbState : uint8_t {
   DLNA = 2,
   Spotify = 3,
   GraceWait = 4,
+  Usb = 5,
 };
 
 struct ArbHooks {
@@ -42,13 +45,15 @@ struct ArbHooks {
   void (*stop_dlna_playback)() = nullptr;
   void (*stop_spotify_session)() = nullptr;
   void (*set_spotify_enabled)(bool en) = nullptr;
+  void (*restore_local_volume)() = nullptr;
 };
 
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
 
 class AudioArbitrator {
  public:
-  void init(geelen::AudioEngine* engine, ConfigManager* cfg, const ArbHooks& hooks);
+  void init(geelen::AudioEngine* engine, ConfigManager* cfg, const ArbHooks& hooks,
+            ArbOwner default_owner = ArbOwner::Snapclient);
   bool isActive() const;
 
   void setEnabled(bool en);
@@ -60,6 +65,7 @@ class AudioArbitrator {
   bool canFeed(ArbOwner caller) const;
   bool isSnapclientPaused() const;
 
+  ArbOwner defaultOwner() const;
   ArbOwner currentOwner() const;
   ArbState currentState() const;
   const char* stateName() const;
@@ -71,7 +77,8 @@ AudioArbitrator& arbitrator();
 
 class AudioArbitrator {
  public:
-  void init(geelen::AudioEngine*, ConfigManager*, const ArbHooks&) {}
+  void init(geelen::AudioEngine*, ConfigManager*, const ArbHooks&,
+            ArbOwner = ArbOwner::Snapclient) {}
   bool isActive() const { return false; }
   void setEnabled(bool) {}
   bool isEnabled() const { return false; }
@@ -79,6 +86,7 @@ class AudioArbitrator {
   void releaseOwnership(ArbOwner) {}
   bool canFeed(ArbOwner) const { return true; }
   bool isSnapclientPaused() const { return false; }
+  ArbOwner defaultOwner() const { return ArbOwner::Snapclient; }
   ArbOwner currentOwner() const { return ArbOwner::Snapclient; }
   ArbState currentState() const { return ArbState::Snapclient; }
   const char* stateName() const { return "snapclient"; }

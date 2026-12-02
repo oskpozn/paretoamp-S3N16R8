@@ -138,6 +138,10 @@ export const api = {
     return await j("POST", "/api/autoswitch", { enabled: !!enabled });
   },
 
+  async setUsbAutoSwitch(enabled) {
+    return await j("POST", "/api/autoswitch", { usb_auto_switch: !!enabled });
+  },
+
   async setVoiceFeedback(enabled) {
     return await j("POST", "/api/voice-feedback", { enabled: !!enabled });
   },

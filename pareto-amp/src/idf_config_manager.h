@@ -137,7 +137,8 @@ struct Config {
 
   char dev_name[DEV_NAME_MAX];
   bool dlna_on;
-  bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA auto-switch (S3)
+  bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA/Spotify auto-switch (S3)
+  bool usb_auto_switch;      // USB soundcard as main source + Snap/AirPlay/DLNA/Spotify auto-switch (S3)
   bool voice_feedback;  // spoken SPIFFS prompts (mode / Wi‑Fi / BT)
   WifiPsMode wifi_ps;   // Phase 5: Wi-Fi power-save selector
 };
@@ -246,6 +247,9 @@ class ConfigManager {
 
   bool getAutoSwitchEnabled() const { return config_.auto_switch_enabled; }
   void setAutoSwitchEnabled(bool on);
+
+  bool getUsbAutoSwitchEnabled() const { return config_.usb_auto_switch; }
+  void setUsbAutoSwitchEnabled(bool on);
 
   bool getVoiceFeedbackEnabled() const { return config_.voice_feedback; }
   void setVoiceFeedbackEnabled(bool on);

@@ -82,6 +82,7 @@ static const char* NVS_KEY_STA_MAC       = "sta_mac";
 static const char* NVS_KEY_BT_MAC        = "bt_mac";
 static const char* NVS_KEY_DLNA_ON       = "dlna_on";
 static const char* NVS_KEY_AUTO_SW       = "auto_sw";
+static const char* NVS_KEY_USB_ASW       = "usb_asw";
 static const char* NVS_KEY_VOICE_FB     = "voice_fb";
 static const char* NVS_KEY_WIFI_PS      = "wifi_ps";
 static const char* NVS_KEY_TT_FREQ     = "tt_freq";
@@ -244,6 +245,7 @@ void ConfigManager::loadDefaults() {
   memset(bt_mac_, 0, sizeof(bt_mac_));
   config_.dlna_on = false;
   config_.auto_switch_enabled = true;
+  config_.usb_auto_switch = false;
   config_.voice_feedback = true;
   config_.wifi_ps = WifiPsMode::None;
 
@@ -558,6 +560,7 @@ bool ConfigManager::load() {
 
   config_.dlna_on = nvsGetBool(h, NVS_KEY_DLNA_ON, false);
   config_.auto_switch_enabled = nvsGetBool(h, NVS_KEY_AUTO_SW, true);
+  config_.usb_auto_switch = nvsGetBool(h, NVS_KEY_USB_ASW, false);
   config_.voice_feedback = nvsGetBool(h, NVS_KEY_VOICE_FB, true);
   if (nvs_get_u8(h, NVS_KEY_WIFI_PS, &tmp8) == ESP_OK && tmp8 <= 2u) {
     config_.wifi_ps = (WifiPsMode)tmp8;
@@ -731,6 +734,7 @@ bool ConfigManager::save() {
     }
     nvs_set_u8(h, NVS_KEY_DLNA_ON, config_.dlna_on ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_AUTO_SW, config_.auto_switch_enabled ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_USB_ASW, config_.usb_auto_switch ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_VOICE_FB, config_.voice_feedback ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_WIFI_PS, (uint8_t)config_.wifi_ps);
   }
@@ -1136,6 +1140,11 @@ void ConfigManager::setDlnaEnabled(bool on) {
 
 void ConfigManager::setAutoSwitchEnabled(bool on) {
   config_.auto_switch_enabled = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setUsbAutoSwitchEnabled(bool on) {
+  config_.usb_auto_switch = on;
   markDirtyNet();
 }
 

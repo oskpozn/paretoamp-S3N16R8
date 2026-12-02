@@ -16,6 +16,7 @@ class Snapclient {
  public:
   Snapclient() = default;
   void setEngine(geelen::AudioEngine* eng) { engine_ = eng; }
+  void setSilenceArbitration(bool on) { silence_arb_ = on; }
 
   // Open a TCP connection to the snapserver STREAM port (default 1704) and
   // send a Hello frame. Without the Hello, the server never sends
@@ -45,6 +46,15 @@ class Snapclient {
   // another ServerSettings message.
   uint8_t last_volume_{100};
   bool last_muted_{false};
+  bool have_server_volume_{false};
+
+  // Silence/activity arbitration used when USB Soundcard is the default owner
+  // and Snapclient stays connected continuously in the background.
+  void checkSilenceRelease(int64_t now_ms);
+  void applyCachedVolume();
+  bool silence_arb_{false};
+  uint8_t active_chunk_streak_{0};
+  int64_t last_nonzero_ms_{0};
 
   static constexpr size_t READ_BUF_SIZE = 2048;
   uint8_t buf_[READ_BUF_SIZE]{};

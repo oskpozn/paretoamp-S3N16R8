@@ -204,6 +204,37 @@ function DlnaSettings({ state, onSave, busy }) {
   `;
 }
 
+function UsbSettings({ state, onToggleUsbAutoSwitch, busy }) {
+  const showPill = state.mode === "usb" && state.usb_auto_switch && state.active_owner;
+  return html`
+    <div style="margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--line)">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3); margin-bottom: var(--sp-2);">
+        <span class="field__label" style="margin:0">USB + Auto-Switch</span>
+        ${showPill
+          ? html`<span class=${"pill " + (state.active_owner === "usb" ? "" : state.active_owner === "grace" ? "pill--warn" : "pill--ok")}>
+              ${state.active_owner}
+            </span>`
+          : ""}
+      </div>
+      <label style="display:flex; align-items:center; gap: var(--sp-3);">
+        <span class="switch">
+          <input
+            type="checkbox"
+            checked=${!!state.usb_auto_switch}
+            onChange=${(e) => onToggleUsbAutoSwitch && onToggleUsbAutoSwitch(e.target.checked)}
+            disabled=${busy}
+          />
+          <span class="switch__slider"></span>
+        </span>
+        <span>Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays</span>
+      </label>
+      <p class="card__sub" style="margin: var(--sp-2) 0 0;">
+        When off: USB soundcard-only mode. Snapcast stays connected when enabled so it overrides immediately on audio.
+      </p>
+    </div>
+  `;
+}
+
 export default function Mode({ api, toast }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -282,6 +313,19 @@ export default function Mode({ api, toast }) {
     finally { setBusy(false); }
   }
 
+  async function toggleUsbAutoSwitch(enabled) {
+    setBusy(true);
+    try {
+      const r = await api.setUsbAutoSwitch(enabled);
+      if (r.reboot) {
+        toast("Rebooting to apply USB mode…", "warn", 6000);
+        return;
+      }
+      toast(enabled ? "USB + Auto-Switch enabled" : "USB soundcard-only mode selected", "ok");
+    } catch (e) { toast(String(e), "err"); }
+    finally { setBusy(false); }
+  }
+
   if (!state) return html`<div class="stub">Loading…</div>`;
 
   const supportsBt = state.supports_bt !== false;
@@ -352,6 +396,9 @@ export default function Mode({ api, toast }) {
               : ""}
             ${m.id === "dlna"
               ? html`<${DlnaSettings} state=${state} onSave=${saveDlna} busy=${busy} />`
+              : ""}
+            ${m.id === "usb"
+              ? html`<${UsbSettings} state=${state} onToggleUsbAutoSwitch=${toggleUsbAutoSwitch} busy=${busy} />`
               : ""}
           </div>
         `;
