@@ -30,6 +30,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <strings.h>
 #include <cstdio>
 #include <cstdlib>
 #include <sys/stat.h>
@@ -143,7 +144,7 @@ input[readonly]{opacity:.7}
     <p class="muted">Reconnect your phone/laptop to your Wi-Fi. Joining <span id="targetssid">your network</span> — redirecting to <a id="redir" href="/" style="color:#8aa890;word-break:break-all">device</a> in <span id="cd">15</span> s.</p>
   </div>
   <p class="muted" style="margin-top:16px">
-    <a href="/#/overview" style="color:#8aa890">Open full controls</a>
+    <a href="/index.html#/overview" style="color:#8aa890">Open full controls</a>
     — volume, EQ, audio routing, and the rest of the amp UI at 192.168.4.1.
   </p>
 </main>
@@ -567,21 +568,81 @@ static esp_err_t send_setup_page(httpd_req_t* req) {
   return httpd_resp_send(req, SETUP_HTML, HTTPD_RESP_USE_STRLEN);
 }
 
-static esp_err_t handle_captive_probe(httpd_req_t* req) {
-  // In AP-only mode, return the setup page so phones surface their
-  // captive-portal sheet automatically. In STA mode the probe still works
-  // (e.g. Android explicitly hitting our IP from the same LAN) — pretend
-  // to be the upstream "no captive" responder so we don't trigger a
-  // false-positive captive popup on the user's normal network.
-  const bool ap_only = s_wifi && s_wifi->isApOnly();
-  if (ap_only) return send_setup_page(req);
+static esp_err_t send_redirect(httpd_req_t* req, const char* location,
+                               const char* html_body = nullptr) {
+  httpd_resp_set_status(req, "302 Found");
+  httpd_resp_set_hdr(req, "Location", location);
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  if (html_body) return httpd_resp_send(req, html_body, HTTPD_RESP_USE_STRLEN);
+  return httpd_resp_send(req, nullptr, 0);
+}
 
-  const char* uri = req->uri;
-  if (strstr(uri, "/generate_204") || strstr(uri, "/gen_204")) {
+static esp_err_t send_capport_json(httpd_req_t* req, bool ap_only) {
+  httpd_resp_set_type(req, "application/captive+json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  if (ap_only) {
+    return httpd_resp_send(
+        req, "{\"captive\":true,\"user-portal-url\":\"http://192.168.4.1/setup\"}",
+        HTTPD_RESP_USE_STRLEN);
+  }
+  return httpd_resp_send(req, "{\"captive\":false}", HTTPD_RESP_USE_STRLEN);
+}
+
+static bool host_is_device(httpd_req_t* req) {
+  char host[96] = {0};
+  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
+    return true;
+  }
+  char* colon = strchr(host, ':');
+  if (colon) *colon = '\0';
+  if (strcmp(host, "192.168.4.1") == 0 || strcasecmp(host, "localhost") == 0 ||
+      strcmp(host, "127.0.0.1") == 0) {
+    return true;
+  }
+  size_t len = strlen(host);
+  return len > 6 && strcasecmp(host + len - 6, ".local") == 0;
+}
+
+static esp_err_t handle_captive_probe(httpd_req_t* req, const char* path) {
+  // In AP-only mode, surface the onboarding setup page or redirect Windows'
+  // `/redirect` landing URL straight onto `http://192.168.4.1/setup` so the
+  // browser leaves external domains (which may carry HSTS / HTTPS-First / DoH
+  // baggage). In STA mode return canonical "no captive" responses.
+  const bool ap_only = s_wifi && s_wifi->isApOnly();
+  if (strcmp(path, "/.well-known/captive-portal") == 0 ||
+      strncmp(path, "/.well-known/captive-portal/", 28) == 0) {
+    return send_capport_json(req, ap_only);
+  }
+
+  if (ap_only) {
+    if (strcmp(path, "/redirect") == 0 || strcmp(path, "/fwlink") == 0 ||
+        strcmp(path, "/fwlink/") == 0) {
+      static const char kRedirectHtml[] =
+          "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=http://192.168.4.1/setup\">"
+          "<a href=\"http://192.168.4.1/setup\">Open Wi-Fi Setup</a>";
+      return send_redirect(req, "http://192.168.4.1/setup", kRedirectHtml);
+    }
+    return send_setup_page(req);
+  }
+
+  if (strcmp(path, "/generate_204") == 0 || strcmp(path, "/gen_204") == 0) {
     httpd_resp_set_status(req, "204 No Content");
     return httpd_resp_send(req, nullptr, 0);
   }
-  // iOS / Windows / Firefox style: return the canonical "success" body.
+  if (strcmp(path, "/connecttest.txt") == 0) {
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Microsoft Connect Test", HTTPD_RESP_USE_STRLEN);
+  }
+  if (strcmp(path, "/ncsi.txt") == 0) {
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Microsoft NCSI", HTTPD_RESP_USE_STRLEN);
+  }
+  if (strcmp(path, "/success.txt") == 0) {
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "success\n", HTTPD_RESP_USE_STRLEN);
+  }
+  // iOS / macOS / Firefox `/canonical.html` success body.
   static const char kIosSuccess[] =
       "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>";
   httpd_resp_set_type(req, "text/html");
@@ -594,10 +655,13 @@ static bool path_is_captive_probe(const char* path) {
       "/library/test/success.html",
       "/generate_204",             // Android / ChromeOS
       "/gen_204",
-      "/connecttest.txt",          // Windows
+      "/connecttest.txt",          // Windows NCSI
       "/ncsi.txt",
-      "/redirect",
+      "/redirect",                 // Windows "Open browser and connect"
+      "/fwlink",                   // Legacy Windows NCSI
+      "/fwlink/",
       "/canonical.html",           // Firefox
+      "/success.txt",              // Firefox detectportal
       "/check_network_status.txt", // GNOME / nmcheck.gnome.org (many Linux desktops)
       // RFC 8908 CAPPORT + common variants (systemd, NetworkManager builds, phones).
       "/.well-known/captive-portal",
@@ -625,10 +689,29 @@ static esp_err_t handle_static(httpd_req_t* req) {
     return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "nope");
   }
 
-  // Captive OS probes share this catch-all so we do not spend 11 URI slots
-  // that previously overflowed the table and dropped `/*` (SPA pages 404).
+  const bool ap_only = s_wifi && s_wifi->isApOnly();
+
+  // Captive OS probes share this catch-all so we do not spend extra URI slots.
   if (path_is_captive_probe(path)) {
-    return handle_captive_probe(req);
+    return handle_captive_probe(req, path);
+  }
+
+  if (strcmp(path, "/setup") == 0) {
+    if (ap_only) return send_setup_page(req);
+    return send_redirect(req, "/#/wifi");
+  }
+
+  // While onboarding in AP-only mode, bounce any external domain request
+  // (e.g. Windows opening an arbitrary HTTP site or favicon on another host)
+  // to the dedicated plain-IP setup portal, and serve SETUP_HTML at `/`.
+  if (ap_only && !host_is_device(req)) {
+    static const char kPortalBounce[] =
+        "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=http://192.168.4.1/setup\">"
+        "<a href=\"http://192.168.4.1/setup\">Open Wi-Fi Setup</a>";
+    return send_redirect(req, "http://192.168.4.1/setup", kPortalBounce);
+  }
+  if (ap_only && (path[0] == '\0' || strcmp(path, "/") == 0)) {
+    return send_setup_page(req);
   }
 
   // Route rewrites for non-file URLs that should still map to static assets:
