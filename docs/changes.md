@@ -1,0 +1,63 @@
+# Changelog — ESP32-S3-N16R8 (`oskpozn/paretoamp-S3N16R8`)
+
+Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB Flash / 8 MB Octal PSRAM)** fork (`amped-esp32s3-idf`), including changes merged from `CHANGES-AUTOSWITCH-DLNA-AIRPLAY.md`, `CHANGES-SPOTIFY-S3-AND-SQUEEZELITE.md`, and `CHANGES-USB-AUDIO-AUTOSWITCH.md`.
+
+---
+
+## `v0.2.3-s3-usb-onboarding` — Low-Latency 48 kHz USB Default & Full Wi-Fi Onboarding
+
+> **Default factory image:** [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](../firmware/S3-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
+
+### Highlights
+
+- **`48 kHz` UAC2 Promoted to Default:** Uses `48,000 Hz` 16-bit stereo on USB (`.bcdDevice = 0x0102`) with device-side `48 kHz → 44.1 kHz` Q16.16 resampling and `±2000 ppm` async feedback (`~43 ms` end-to-end latency = `8 × 128` I2S DMA ≈ `23.2 ms` + `900`-frame PSRAM ring ≈ `20.4 ms`), avoiding Windows shared-mixer resampling latency.
+- **USB Mode Default on Fresh Flash (`AudioSource::Usb`):** `ConfigManager::resetToDefaults()`, NVS source fallback migration in `idf_config_manager.cpp`, and `handle_source` fallback in `idf_http_server.cpp` default to `AudioSource::Usb` on `#if HAL_HAS_USB_AUDIO` builds.
+- **One-Step Wi-Fi Onboarding (`SETUP_HTML` & `#/wifi` SPA):**
+  - Added **Hostname** (`[a-z0-9-]`), **Slave friendly name to hostname** switch, **Friendly name** (`device_name`), **Snapserver** (`host` or `host:port`, default `1704`), and **Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays** (pre-enabled in AP onboarding so USB + Auto-Switch is active immediately after reboot).
+  - `POST /api/wifi/commit` applies identity, Snapserver, and USB Auto-Switch (setting `AudioSource::Usb` when enabled) before saving credentials and returns `hostname`, `redirect_url`, `ip`, and `ip_url`.
+  - Post-save redirect uses an **8 s** window (`scheduleRestart(1200)`), targets `http://<hostname>.local/` on Windows and probed `http://<ip>/` on non-Windows (`Android`, `iOS`, `macOS`, `Linux`), removes `target="_blank"` / `window.open` (which Android `CaptivePortalLogin` drops), and includes a 1-tap **Copy address** button.
+- **Windows Captive Portal Support:**
+  - `WifiManager::dnsTask_` answers only `A`/`IN` queries with `192.168.4.1` and returns clean `NOERROR` (`ANCOUNT=0`) responses for `AAAA` (`28`) and `HTTPS` (`65`).
+  - SoftAP enables RFC 8910 **DHCP Option 114** (`ESP_NETIF_CAPTIVEPORTAL_URI` → `http://192.168.4.1/.well-known/captive-portal`) with RFC 8908 `application/captive+json` responses pointing to `http://192.168.4.1/setup`.
+  - `/redirect` (`/fwlink`) and external `Host:` requests in `ap_only` mode return `302 Found` → `http://192.168.4.1/setup`, `/` serves `SETUP_HTML` during AP onboarding (`Open full controls` links to `/index.html#/overview`), and `CONFIG_HTTPD_MAX_REQ_HDR_LEN` is raised to `2048`.
+
+---
+
+## `v0.2.2-s3-usb-autoswitch` — Stereo UAC2 USB Audio, USB + Auto-Switch & Dropout Fixes
+
+- **Low-Latency USB Pipeline (`~288 ms → ~43 ms`):**
+  - `init_i2s()` in `pareto-amp/src/idf_main.cpp` configures `8 × 128 = 1,024` frames (`~23.2 ms` DMA queue) in `AudioSource::Usb`, keeping non-USB modes on `16 × 512` (`~186 ms`).
+  - Added `AudioEngine::setDmaLatencyMs()` / `dmaLatencyMs()` so AirPlay playtime sync remains aligned in USB + Auto-Switch.
+  - Set `kUsbPrefillMs = 50`, `kUsbLowWaterMs = 10`, and `kUsbTargetFrames = 900` gated on `isOutputActive()`, with ring-paced async feedback (`-(err * 1500) / 1024`, `±2000 ppm`).
+- **Stereo Speaker-Only UAC2 + Friendly Name USB Descriptors:**
+  - Configured `usb_device_uac` (`CONFIG_UAC_SPEAKER_CHANNEL_NUM=2`, `CONFIG_UAC_MIC_CHANNEL_NUM=0`) and wired `uac_device_set_identity()` for custom product/serial strings.
+- **USB + Auto-Switch Toggle (`usb_auto_sw`):**
+  - OFF: standalone PC USB soundcard (`Snapclient`, `AirPlay 1`, `Spotify Connect`, `DLNA` stay idle).
+  - ON: USB stays active by default (`Snapclient` stays connected in background and preempts on non-silent PCM; `AirPlay 1`, `Spotify Connect`, and `DLNA` gate/mute USB and return after 8 s `GraceWait`).
+- **USB Audio Burp / Dropout Fix:**
+  - Replaced `uxTaskGetSystemState()` in `pareto-amp/src/idf_cpu_sampler.cpp` (which paused scheduling for `4.3–6.1 ms` every second) with O(1) `ulTaskGetIdleRunTimeCounterForCore()` + `portGET_RUN_TIME_COUNTER_VALUE()`.
+  - Drained `tud_audio_n_read` directly in `tud_audio_rx_done_isr`, bumped `CONFIG_UAC_SPK_NEW_PLAY_INTERVAL` to `100 ms`, and moved `StreamBuffer` / `usb_pump` buffers to static DRAM/PSRAM (`kPcmSbBytes = 24 KiB`).
+- *(Legacy `44.1 kHz` 1:1 test image kept in [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](../firmware/S3-USB-Audio-Autoswitch-44k1.bin), SHA-256 `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F`, pre-onboarding update.)*
+
+---
+
+## `v0.2.1.1-s3-spotify` — Spotify Connect (`cspot`), S3 Bring-Up & Stabilization
+
+- **Spotify Connect (`pareto-amp/components/spotify/`):**
+  - Ported `cspot`, `bell`, `nanopb`, and bundled `tremor` from `sle118/squeezelite-esp32`, decoupled via `cspot_sink.h`, `cspot_private.h`, and `Shim.cpp` (`GET`/`POST /spotify_info`, `_spotify-connect._tcp` mDNS, NVS credentials).
+  - Updated `AccessKeyFetcher.cpp` to `login5` v3 (`LOGIN5_CLIENT_ID`), added bounds checks in `TrackQueue.cpp`, dual PSRAM/DRAM allocation guards in `BellTask.h`, and raised `mercury_dispatcher` stack to `8 KiB`.
+  - Integrated `idf_spotify.{h,cpp}` (`HAL_HAS_SPOTIFY=1`, `kSpotifyPrefillMs = 300`, `kSpotifyLowWaterMs = 60`), `AudioSource::Spotify = 6`, and `ArbState::Spotify` (`AudioArbitrator`).
+  - Added browser tab `<title>` / sidebar Friendly Name binding (`app.js`), disabled unsupported Classic BT UI/API paths on S3 (`supports_bt: false`), fixed `AudioEngine` O2 EQ stage-outer loop, and pinned `cspot` tasks to Core 0 so Core 1 audio + httpd stay uncontended.
+- **Merged `48k` pre-USB baseline:** [`firmware/S3-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/S3-Autoswitch-DLNA-Airplay-spotify.bin) (`11,665,408` bytes, SHA-256 `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C`).
+
+---
+
+## `v0.2.0-autoswitch` — AirPlay 1 (RAOP), In-Place Auto-Switch & S3 Hardware Port
+
+- **AirPlay 1 (`pareto-amp/components/raop/` & `idf_airplay.{h,cpp}`):**
+  - Vendored RAOP + ALAC receiver updated for ESP-IDF 5.5.2 and mbedTLS 3.x (`_raop._tcp:5000`, `kAirplayPrefillMs = 240`, `kAirplayLowWaterMs = 40`, RTP reorder + staging buffers in PSRAM).
+- **Unified In-Place `AudioArbitrator` (`idf_audio_arbitrator.{h,cpp}`):**
+  - Arbitrates live handoffs without rebooting using an **8-second `esp_timer` grace return** (`EV_ARB_GRACE_EXPIRED`), `Snapclient::requestDisconnect()`, `POST /api/autoswitch` (`auto_sw`), and `/api/state` `active_owner`.
+- **ESP32-S3-N16R8 Board Integration & Preserved Fixes:**
+  - Verified pinout (`src/hal/boards/amped_s3.h`: I2S `BCK=6, WS=4, DATA=5`, `AMP_EN=7`, `WS2812=9`, EC11 `A=12, B=13, SW=14` with `GPIO_PULLUP_ENABLE` + `MALLOC_CAP_INTERNAL` stack).
+  - 16 MB partition table (`pareto-amp/partitions_s3_16mb.csv`: 4 MiB `ota_0`/`ota_1`, 3 MiB `spiffs`), `CONFIG_SPIRAM_MODE_OCT=y`, `-Os` Windows GCC ICE workaround, `SNAPCAST_WIRE_CHUNK_TS_SIZE=12`, `SO_KEEPALIVE` + `SHUT_RDWR` + 3 s reconnect cooldown, and raised LwIP TCP/mailbox limits.

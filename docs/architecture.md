@@ -20,36 +20,42 @@ on the bus instead of being tangled into the producer code.
 
 ```mermaid
 flowchart LR
-  subgraph Core0["Core 0 (Wi-Fi / BT / LwIP)"]
-    BT["Bluedroid + A2DP cb"]
+  subgraph Core0["Core 0 (Wi-Fi / Networking / Protocol Stacks)"]
     WIFI["Wi-Fi driver"]
-    TCPIP["tcpip_task (pinned CPU0)"]
-    DLNA_TX["DLNA SSDP / SOAP"]
+    TCPIP["tcpip_task (LwIP)"]
+    DLNA_TX["dlna-ssdp (prio 5, 8 KiB)"]
+    CSPOT["cspot player / mercury (Spotify Connect)"]
+    USB_PHY["TinyUSB UAC2 Task + RX ISR<br/>(48 kHz 16-bit stereo -> async feedback)"]
     LED["led (prio 3)<br/>WS2812 animator, PSRAM stack"]
   end
 
-  subgraph Core1["Core 1 (audio + control plane)"]
-    HTTP["esp_http_server (httpd, prio 10)"]
-    PUMP["a2dp_pump / usb_pump (prio 12)<br/>StreamBuffer -> resample -> feedPCM"]
-    AUDIO["audio_task (prio 20)<br/>SPSC ring -> EQ -> I2S"]
-    SNAP["snap (prio 5)<br/>Snapcast TCP -> feedPCM"]
-    MP3["dlna-mp3 (prio 5)<br/>HTTP MP3 -> feedPCM (DLNA only)"]
+  subgraph Core1["Core 1 (Audio Path + Control Plane)"]
+    AUDIO["audio_task (prio 20)<br/>SPSC ring -> 10-band O2 PEQ -> I2S"]
+    PUMP["usb_pump (prio 12)<br/>48->44.1 kHz Q16.16 -> feedPCM"]
+    HTTP["esp_http_server (httpd, prio 10)<br/>SPA + REST + /spotify_info + DLNA SOAP"]
+    ARB["AudioArbitrator<br/>(Usb / Snapclient / AirPlay1 / Spotify / DLNA / 8s Grace)"]
+    SUP["supervisor (prio 8)<br/>geelen_event loop + O(1) cpu-sampler"]
+    STATE["state-bc (prio 6)<br/>SSE /api/state/stream"]
+    SNAP["snap (prio 5)<br/>Snapcast TCP (:1704) -> feedPCM"]
+    AP1["airplay (prio 5)<br/>RAOP/ALAC (:5000) -> feedPCM"]
+    MP3["dlna-mp3 (prio 5)<br/>Helix MP3 -> feedPCM"]
     VOICE["voice (prio 3)<br/>PSRAM PCM -> feedPCM"]
     TT["test-tone (prio 4)"]
-    SUP["supervisor (prio 8)<br/>geelen_event loop"]
   end
 
-  RING[(PSRAM SPSC ring<br/>atomic head/tail, ~2 s)]
+  RING[(PSRAM SPSC ring<br/>88,200 frames, ~2 s)]
 
-  BT --> PUMP
-  USB["USB UAC (S3 TinyUSB)"] --> PUMP
-  PUMP --> RING
-  SNAP -- feedPCM --> RING
-  MP3 -- feedPCM --> RING
-  TT -- feedPCM --> RING
+  USB_PHY -->|"24 KiB StreamBuffer"| PUMP
+  PUMP --> ARB
+  SNAP --> ARB
+  AP1 --> ARB
+  CSPOT --> ARB
+  MP3 --> ARB
+  ARB -- feedPCM --> RING
   VOICE -- feedPCM --> RING
+  TT -- feedPCM --> RING
   RING --> AUDIO
-  AUDIO --> I2S[(I2S0 -> board DAC)]
+  AUDIO --> I2S[(I2S0 -> UDA1334A / DAC)]
 ```
 
 Source-of-truth references:
@@ -67,11 +73,14 @@ static geelen_idf::A2dpSink g_a2dp;
 ```
 
 The audio task is pinned to Core 1 at priority 20 to outrank everything that
-might preempt it. `a2dp_pump` / `usb_pump` sit at prio 12 — above httpd at 10 — so SPA
-SSE accept/prune/JSON cannot stall PCM drainage; httpd must stay below the
-pump. Other producers (Snapcast, MP3 streamer, voice) sit at prio 3–5 on
-the same core so they can never starve I2S, while Wi-Fi / BT / LwIP keep
-Core 0 free to do their own scheduling.
+might preempt it. `usb_pump` sits at prio 12 — above httpd at 10 — so SPA
+SSE accept/prune/JSON cannot stall PCM drainage; `httpd` stays below the
+pump (`cspot` player tasks run on Core 0 so Core 1 audio & HTTP remain uncontended).
+Other producers (Snapcast, AirPlay 1, MP3 streamer, voice) sit at prio 3–5 on
+Core 1 so they can never starve I2S, while Wi-Fi / TinyUSB / LwIP / Spotify run on
+Core 0. Note that periodic CPU sampling (`idf_cpu_sampler.cpp`) uses O(1)
+`ulTaskGetIdleRunTimeCounterForCore()` + `portGET_RUN_TIME_COUNTER_VALUE()`
+instead of `uxTaskGetSystemState()` so scheduler stalls never drop USB ISO packets.
 
 ```265:278:pareto-amp/src/idf_main.cpp
 static void audio_task(void*) {
@@ -84,39 +93,15 @@ static void audio_task(void*) {
 }
 ```
 
-## Ring buffer + prefill / low-water
+## Ring buffer, I2S DMA & prefill / low-water
 
-`AudioEngine` owns a PSRAM ring sized for ~2 s of stereo s16 at 44.1 kHz:
+`AudioEngine` owns a PSRAM ring sized for ~2 s of stereo s16 at 44.1 kHz (`88,200` frames):
 
-```39:46:pareto-amp/include/audio_engine.h
-constexpr int SAMPLE_RATE = 44100;
-constexpr size_t RING_BUF_SAMPLES = (size_t)SAMPLE_RATE * 2;
-constexpr size_t RING_BUF_BYTES = RING_BUF_SAMPLES * sizeof(int16_t) * 2;
+- **Snapclient / default (`AUDIO_PREFILL_MS = 750`, `AUDIO_LOW_WATER_MS = 150`):** `16 × 512` frame I2S DMA (`~185.8 ms`) absorbs network jitter cleanly.
+- **USB mode (`AudioSource::Usb`, `~43 ms` total latency):** `init_i2s()` selects `8 × 128 = 1,024` frames (`~23.2 ms` DMA queue), and `AudioEngine` uses `kUsbPrefillMs = 50`, `kUsbLowWaterMs = 10`, steady-state `kUsbTargetFrames = 900` (`~20.4 ms` ring), and `AudioEngine::setDmaLatencyMs()` so AirPlay playtime sync remains accurate under USB + Auto-Switch preemption.
+- **AirPlay 1 & Spotify (`AudioArbitrator` live tuning):** `kAirplayPrefillMs = 240` / `kAirplayLowWaterMs = 40` and `kSpotifyPrefillMs = 300` / `kSpotifyLowWaterMs = 60`, with `AudioArbitrator` managing in-place handoffs and returning to Snapclient or USB via an **8-second grace timer** (`EV_ARB_GRACE_EXPIRED`).
 
-constexpr uint32_t AUDIO_PREFILL_MS = 500;
-constexpr uint32_t AUDIO_LOW_WATER_MS = 300;
-```
-
-Two thresholds drive the producer/consumer dance:
-
-- **Prefill (500 ms)** — the audio task waits for this much PCM before it
-  starts hitting I2S. Going higher delays the first audible sample on cold
-  boot; going lower starves I2S under jittery producers (BT/Snap).
-- **Low-water (300 ms)** — if the ring drops below this while playing, the
-  audio task flips into a "rebuffer" state and stays silent until prefill is
-  hit again. Going below low-water mid-clip is exactly what produces the
-  classic "first prompt is silent" symptom, so the voice task never lets the
-  ring drain past `AUDIO_LOW_WATER_MS + 40 ms` between prompts. The last
-  queued clip is padded with ~400 ms of silence first, so the ~300 ms the
-  engine then abandons is zeros rather than the last syllable (see below).
-
-`feedPCM` serializes multiple producers (A2DP, Snapcast, MP3, voice)
-against each other with a small `producer_mutex_`. The consumer never
-takes that lock: `ring_head_` / `ring_tail_` are atomics (SPSC between
-the serialized producers and `audio_task`). EQ + limiter + volume run
-inside `process()` on the consumer side, so producers never need to
-know about DSP. A2DP resampling lives on `a2dp_pump` (Core 1 prio 12,
-above httpd), not on the Bluedroid callback.
+`feedPCM` serializes multiple producers (`usb_pump`, `Snapclient`, `airplay`, `cspot`, `dlna-mp3`, `voice`) against each other with `producer_mutex_`, while `audio_task` reads atomics `ring_head_` / `ring_tail_` lock-free (SPSC). EQ + limiter + volume run inside `process()` on the consumer side.
 
 ## MP3 streamer command queue
 

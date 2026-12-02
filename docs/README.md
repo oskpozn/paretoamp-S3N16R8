@@ -12,44 +12,35 @@ are diving into the code, start with **Architecture**.
 
 ### Operations
 
-- [Using the firmware](using-firmware.md) — [browser installer](https://geelenaudio.github.io/flasher/),
-  GitHub Release binary, flash at `0x0`, first-boot hotspot.
-- [Operating guide](operating_guide.md) — first-time setup, what each prompt
-  means, switching modes from the Web UI, troubleshooting.
-- [User guide (legacy)](user-guide.md) — older operations notes (kept for
-  reference; the operating guide supersedes most of it).
+- [Using the firmware](using-firmware.md) — [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8) prebuilt factory binaries (`firmware/`), `esptool` `0x0` flashing, first-boot USB default & hotspot.
+- [Operating guide](operating_guide.md) — first-time setup, USB + Auto-Switch, Snapcast, AirPlay 1, Spotify Connect, DLNA, EC11 encoder, troubleshooting.
+- [User guide](user-guide.md) — quick user reference (USB audio, AirPlay 1, Spotify Connect, Snapcast, Identity/mDNS, Web UI, EQ presets).
+- [Changelog](changes.md) — consolidated implementation & release notes (`v0.2.0` → `v0.2.3-s3-usb-onboarding`).
 - [Manual test matrix](manual-test-matrix.md) — checklist for verifying a
   build before flashing.
-- [Contributing](../CONTRIBUTING.md) — issues, pull requests, Conventional
-  Commits.
 
 ### How it works
 
-- [Architecture](architecture.md) — task graph, ring buffer, MP3 streamer
-  command queue, voice cache + prompt FSM. Diagrams included.
+- [Architecture](architecture.md) — Core 0 / Core 1 task graph, ring buffer, `AudioArbitrator`, USB UAC2 pipeline, `cspot` & RAOP bridges, voice cache. Diagrams included.
 - [Control plane](control_plane.md) — Geelen event bus, supervisor +
   watchdog, Mode Manager FSM, Wi-Fi reconnect ladder, BT coex
   preference, push-based SPA state. Diagrams included.
-- [Audio modes](audio_modes.md) — the five `AudioSource` modes
-  (`Bluetooth`, `Network`/Snapcast, `Dlna`, `Usb` on S3, `TestTone`), who feeds the engine
-  in each, why switching modes still reboots today.
+- [Audio modes](audio_modes.md) — the `AudioSource` modes
+  (`Usb` default on S3, `Network`/Snapcast, `AirPlay`, `Spotify`, `Dlna`, `Bluetooth`, `TestTone`) and `AudioArbitrator` in-place handoffs.
 - [Voice prompts](voice_prompts.md) — every clip in the PSRAM cache, when
   each fires, FIFO ordering guarantees.
 - [Wi-Fi onboarding](wifi_onboarding.md) — validate-then-commit, AP
-  fallback, reconnect ladder, captive HTML, `/wifi` SPA page.
+  fallback, extended portal fields, `.local/` / IP auto-redirect, Windows Option 114 / DNS / `/redirect` handling.
 - [EQ](eq.md) — single-layer PEQ, software vs TAS5825M hardware backends.
 - [HAL](hal.md) — compile-time board selector and DAC interface.
 - [Identity](identity.md) — device name, hostname, mDNS, MAC override.
-- [Board variants](board_variants.md) — which PIO env to build.
-- [Roadmap](roadmap.md) — deferred follow-ups.
+- [Board variants](board_variants.md) — PlatformIO envs and validated ESP32-S3-N16R8 vs ESP32-WROVER 4 MB forks.
+- [Roadmap](roadmap.md) — shipped milestones and remaining follow-ups.
 
 ### Reference
 
-- [REST API](api.md) — endpoint reference (legacy notes; the canonical schema
-  lives in [`web/api/openapi.yaml`](../pareto-amp/web/api/openapi.yaml)
-  and is rendered at `/docs` on the device).
-- [Hardware variants](hardware/README.md) — four boards; [hardware.md](hardware.md)
-  is a pointer to that index.
+- [REST API](api.md) — endpoint reference (canonical schema lives in [`web/api/openapi.yaml`](../pareto-amp/web/api/openapi.yaml) and renders at `/docs` on the device).
+- [Hardware variants](hardware/README.md) — pinout index, [Amped-S3-N16R8 Wiring & Flashing](hardware/amped-s3-n16r8-wiring-flashing.md), [Amped-WROVER 4 MB Wiring & Flashing](hardware/amped-wrover-4mb-wiring-flashing.md), and [hardware.md](hardware.md).
 - [Licensing](licensing.md) — firmware licence and third-party inventory.
 
 ### Development
