@@ -2,7 +2,7 @@
 
 This release adds **low-latency (~43 ms) USB Audio Class 2.0 (UAC2) stereo playback** over the ESP32-S3-N16R8 native USB OTG PHY (`GPIO 19/20`, internal USB-Serial-JTAG released when USB mode starts) while keeping the UART bridge (`CH343`, `GPIO 43/44`) dedicated to console logs and firmware flashing, along with a dedicated **USB + Auto-Switch** arbitration mode.
 
-Two prebuilt factory firmware variants are included so you can test either **native `44.1 kHz` 1:1 passthrough** or **`48 kHz` Windows host audio (`48,000 Hz → 44,100 Hz` resampling)** side by side. Source default on `feat/usb-autoswitch` is `44.1 kHz`.
+Two prebuilt factory firmware variants are included. **Source default on `feat/usb-autoswitch` is `48 kHz` (`S3-USB-Audio-Autoswitch-48k.bin`)**, which avoids Windows shared-mixer resampling latency; the native `44.1 kHz` 1:1 variant is also provided.
 
 ---
 
@@ -10,8 +10,8 @@ Two prebuilt factory firmware variants are included so you can test either **nat
 
 | Binary | USB Host Rate | Internal I2S / DSP Rate | End-to-End Latency | Best For | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](firmware/S3-USB-Audio-Autoswitch-44k1.bin) | `44,100 Hz` 16-bit stereo | `44,100 Hz` (1:1 bit-exact passthrough inside `±1800` frames) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Native bit-exact `44.1 kHz` playback with zero device resampling | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` |
-| [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) | `48,000 Hz` 16-bit stereo | `44,100 Hz` (Q16.16 resampler + `±2000 ppm` USB async feedback) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Windows `48 kHz` default compatibility while keeping UDA1334A/I2S & Snap/Spotify/AirPlay at `44.1 kHz` | `91A5D05841396D7470A948F08B84D3749B7AF5821D4E072CE8C466D8F5BBBDD4` |
+| [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) *(default)* | `48,000 Hz` 16-bit stereo | `44,100 Hz` (Q16.16 resampler + `±2000 ppm` USB async feedback) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Lowest host-to-DAC latency on Windows (`48 kHz` native mixer rate) while keeping UDA1334A/I2S & Snap/Spotify/AirPlay at `44.1 kHz` | `91A5D05841396D7470A948F08B84D3749B7AF5821D4E072CE8C466D8F5BBBDD4` |
+| [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](firmware/S3-USB-Audio-Autoswitch-44k1.bin) | `44,100 Hz` 16-bit stereo | `44,100 Hz` (1:1 bit-exact passthrough inside `±1800` frames) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Bit-exact `44.1 kHz` playback with zero device resampling | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` |
 
 > **USB Descriptor Versioning:** `.bcdDevice` is `0x0101` on `44k1` and `0x0102` on `48k` so Windows cleanly refreshes the UAC2 clock descriptor when swapping between the two binaries.
 
