@@ -249,7 +249,9 @@ void ConfigManager::loadDefaults() {
   config_.voice_feedback = true;
   config_.wifi_ps = WifiPsMode::None;
 
-#if CONFIG_BT_ENABLED
+#if HAL_HAS_USB_AUDIO
+  audio_source_ = AudioSource::Usb;
+#elif CONFIG_BT_ENABLED
   audio_source_ = AudioSource::Bluetooth;
 #else
   audio_source_ = AudioSource::Network;
@@ -571,7 +573,10 @@ bool ConfigManager::load() {
   uint8_t src = 0;
   bool source_needs_migration = false;
   if (nvs_get_u8(h, NVS_KEY_SOURCE, &src) == ESP_OK) {
-#if CONFIG_BT_ENABLED
+#if HAL_HAS_USB_AUDIO
+    constexpr AudioSource kFallbackSource = AudioSource::Usb;
+    constexpr const char* kFallbackName = "USB";
+#elif CONFIG_BT_ENABLED
     constexpr AudioSource kFallbackSource = AudioSource::Bluetooth;
     constexpr const char* kFallbackName = "Bluetooth";
 #else

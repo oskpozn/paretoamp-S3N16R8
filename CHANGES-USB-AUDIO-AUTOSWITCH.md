@@ -10,8 +10,8 @@ Two prebuilt factory firmware variants are included. **Source default on `feat/u
 
 | Binary | USB Host Rate | Internal I2S / DSP Rate | End-to-End Latency | Best For | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) *(default)* | `48,000 Hz` 16-bit stereo | `44,100 Hz` (Q16.16 resampler + `±2000 ppm` USB async feedback) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Lowest host-to-DAC latency on Windows (`48 kHz` native mixer rate) while keeping UDA1334A/I2S & Snap/Spotify/AirPlay at `44.1 kHz` | `91A5D05841396D7470A948F08B84D3749B7AF5821D4E072CE8C466D8F5BBBDD4` |
-| [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](firmware/S3-USB-Audio-Autoswitch-44k1.bin) | `44,100 Hz` 16-bit stereo | `44,100 Hz` (1:1 bit-exact passthrough inside `±1800` frames) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Bit-exact `44.1 kHz` playback with zero device resampling | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` |
+| [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) *(default, `v0.2.3`)* | `48,000 Hz` 16-bit stereo | `44,100 Hz` (Q16.16 resampler + `±2000 ppm` USB async feedback) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Lowest host-to-DAC latency on Windows (`48 kHz` native mixer rate), USB default after fresh flash + extended Wi-Fi onboarding & `.local/` redirect | `5701AE2C6028F7CE40C37BAD72BC11E2D7EEB2B029D759EFCB1D37FC0DDA7E9C` |
+| [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](firmware/S3-USB-Audio-Autoswitch-44k1.bin) *(legacy `v0.2.2`)* | `44,100 Hz` 16-bit stereo | `44,100 Hz` (1:1 bit-exact passthrough inside `±1800` frames) | `~43 ms` (`23 ms` DMA + `20 ms` ring) | Earlier `44.1 kHz` bit-exact test image (pre-onboarding update) | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` |
 
 > **USB Descriptor Versioning:** `.bcdDevice` is `0x0101` on `44k1` and `0x0102` on `48k` so Windows cleanly refreshes the UAC2 clock descriptor when swapping between the two binaries.
 
@@ -36,6 +36,11 @@ Two prebuilt factory firmware variants are included. **Source default on `feat/u
 4. **Burp / Dropout Fixes**
    - Replaced `uxTaskGetSystemState()` in `pareto-amp/src/idf_cpu_sampler.cpp` (which suspended FreeRTOS scheduling for `4.3–6.1 ms` every `1,000 ms` scanning all 27 task stacks and dropped 3–4 USB ISO OUT packets/sec) with O(1) `ulTaskGetIdleRunTimeCounterForCore()` + `portGET_RUN_TIME_COUNTER_VALUE()`.
    - Drained `tud_audio_n_read` directly in `tud_audio_rx_done_isr`, bumped `CONFIG_UAC_SPK_NEW_PLAY_INTERVAL` to `100 ms`, and moved `usb_pump` / `StreamBuffer` buffers to static DRAM/PSRAM (`kPcmSbBytes = 24 KiB`).
+
+5. **USB Default Source After Flashing & Extended Wi-Fi Onboarding (`v0.2.3`)**
+   - **Fresh-flash default mode = USB (`AudioSource::Usb`):** `ConfigManager::resetToDefaults()`, legacy NVS source fallback migration in [idf_config_manager.cpp](pareto-amp/src/idf_config_manager.cpp), and `handle_source` fallback in [idf_http_server.cpp](pareto-amp/src/idf_http_server.cpp) prioritize `AudioSource::Usb` on `#if HAL_HAS_USB_AUDIO` builds.
+   - **Extended Wi-Fi Setup Panel (`SETUP_HTML` & `#/wifi` SPA):** Added **Hostname**, **Slave friendly name to hostname** toggle/slider (syncs Friendly Name to Hostname and locks/unlocks it cleanly), **Friendly name**, **Snapserver** (`host` or `host:port`, default `1704`), and **Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays** (pre-enabled in AP onboarding so USB + Auto-Switch is active immediately after reboot, and switching `AudioSource::Usb` on save).
+   - **Zero-ARP `.local/` Auto-Redirect:** `POST /api/wifi/commit` applies the identity, Snapserver, and USB Auto-Switch fields before reboot and returns `http://<hostname>.local/`, while both the AP captive portal and `#/wifi` probe and redirect directly to `http://<hostname>.local/`.
 
 ---
 

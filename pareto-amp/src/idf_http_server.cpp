@@ -98,10 +98,18 @@ button[disabled]{opacity:.55;cursor:default}
 .spinner{width:28px;height:28px;border:3px solid #32383e;border-top-color:#8aa890;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 10px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .lock{color:#DEDCD4;margin-left:6px}
+.swrow{display:flex;align-items:center;gap:10px;margin:14px 0 4px;cursor:pointer;font-size:13px;color:#FFFCF2}
+.sw{position:relative;display:inline-block;width:40px;height:22px;flex:0 0 auto}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw i{position:absolute;inset:0;background:#32383e;border-radius:999px;transition:.15s}
+.sw i:before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#FFFCF2;transition:.15s}
+.sw input:checked+i{background:#8aa890}
+.sw input:checked+i:before{transform:translateX(18px)}
+input[readonly]{opacity:.7}
 </style></head><body>
 <main>
-  <h1>Wi-Fi setup</h1>
-  <p class="sub">Pick your network so the amplifier can reach the internet and Snapcast/DLNA hosts.</p>
+  <h1>Wi-Fi &amp; Device Setup</h1>
+  <p class="sub">Connect to Wi-Fi, set the amplifier name / <code>.local</code> address, and configure Snapserver &amp; USB Auto-Switch.</p>
   <form id="f" class="card" autocomplete="off">
     <label for="ssid">Network <span id="status" class="muted"></span></label>
     <div class="row">
@@ -112,17 +120,31 @@ button[disabled]{opacity:.55;cursor:default}
     <input id="ssid_text" name="ssid_text" placeholder="Network name" style="display:none;margin-top:8px" />
     <label for="pass">Password</label>
     <input id="pass" name="pass" type="password" autocomplete="new-password" />
+    <label for="host">Hostname <span class="muted" id="hosthint"></span></label>
+    <input id="host" name="host" maxlength="31" placeholder="e.g. living-room" />
+    <label class="swrow">
+      <span class="sw"><input type="checkbox" id="slave" checked /><i></i></span>
+      <span>Slave friendly name to hostname</span>
+    </label>
+    <label for="dname">Friendly name</label>
+    <input id="dname" name="dname" maxlength="31" placeholder="Pareto Amp" readonly />
+    <label for="snap">Snapserver <span class="muted">(optional, host or host:port)</span></label>
+    <input id="snap" name="snap" maxlength="63" placeholder="192.168.0.152" />
+    <label class="swrow" id="usb_asw_row">
+      <span class="sw"><input type="checkbox" id="usb_asw" checked /><i></i></span>
+      <span>Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays</span>
+    </label>
     <div id="err" class="err"></div>
-    <button id="save" type="submit">Validate & save</button>
+    <button id="save" type="submit">Validate &amp; save</button>
   </form>
   <div id="busy" class="card busy">
     <div class="spinner"></div>
     <div id="busymsg">Checking credentials…</div>
-    <p class="muted">Reconnect your phone/laptop to its normal Wi-Fi. The amplifier will join <span id="targetssid">your network</span> in <span id="cd">15</span> s.</p>
+    <p class="muted">Reconnect your phone/laptop to your Wi-Fi. Joining <span id="targetssid">your network</span> — redirecting to <a id="redir" href="/" style="color:#8aa890;word-break:break-all">device</a> in <span id="cd">15</span> s.</p>
   </div>
   <p class="muted" style="margin-top:16px">
-    <a href="/" style="color:#8aa890">Open full controls</a>
-    — volume, EQ, Bluetooth pairing, and the rest of the amp UI at 192.168.4.1.
+    <a href="/#/overview" style="color:#8aa890">Open full controls</a>
+    — volume, EQ, audio routing, and the rest of the amp UI at 192.168.4.1.
   </p>
 </main>
 <script>
@@ -133,7 +155,48 @@ button[disabled]{opacity:.55;cursor:default}
       busy=document.getElementById('busy'),save=document.getElementById('save'),
       cd=document.getElementById('cd'),tg=document.getElementById('targetssid'),
       rescan=document.getElementById('rescan'),manual=document.getElementById('manual'),
+      host=document.getElementById('host'),hosthint=document.getElementById('hosthint'),
+      slave=document.getElementById('slave'),dname=document.getElementById('dname'),
+      snap=document.getElementById('snap'),usbAsw=document.getElementById('usb_asw'),
+      usbRow=document.getElementById('usb_asw_row'),redir=document.getElementById('redir'),
       manualOn=false;
+  function normHost(v){return (v||'').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,31)}
+  function validHost(v){return /^[a-z0-9](?:[a-z0-9-]{0,29}[a-z0-9])?$/.test(v)}
+  function syncSlave(){
+    if(slave.checked){
+      dname.readOnly=true;
+      dname.value=host.value||'geelen-audio';
+    }else{
+      dname.readOnly=false;
+    }
+    var h=host.value||'geelen-audio';
+    hosthint.textContent=h?'('+h+'.local/)':'';
+  }
+  host.oninput=function(){
+    var c=normHost(host.value);
+    if(host.value!==c)host.value=c;
+    syncSlave();
+  };
+  slave.onchange=syncSlave;
+  fetch('/api/wifi/state').then(function(r){return r.json()}).then(function(j){
+    if(!j)return;
+    var hn=normHost(j.hostname||'geelen-audio')||'geelen-audio';
+    host.value=hn;
+    var dn=(j.device_name||'').trim();
+    if(j.hostname_custom && dn && dn.toLowerCase()!==hn){
+      slave.checked=false;
+      dname.value=dn;
+    }else{
+      slave.checked=true;
+    }
+    if(j.snapcast_host){
+      snap.value=j.snapcast_host+(j.snapcast_port&&j.snapcast_port!==1704?':'+j.snapcast_port:'');
+    }
+    if(j.supports_usb===false){usbRow.style.display='none';usbAsw.checked=false}
+    else{usbAsw.checked=(j.usb_auto_switch!==undefined && !j.ap_only)?!!j.usb_auto_switch:true}
+    syncSlave();
+  }).catch(function(){syncSlave()});
+  syncSlave();
   function setManual(on){
     manualOn=on;
     sel.style.display=on?'none':'';
@@ -141,7 +204,6 @@ button[disabled]{opacity:.55;cursor:default}
     if(on)text.focus();
   }
   manual.onclick=function(){setManual(!manualOn)};
-  function pct(rssi){var v=Math.max(0,Math.min(100,Math.round((rssi+90)/60*100)));return v}
   function lockIcon(auth){return auth>0?' \u{1F512}':''}
   function refresh(){
     st.textContent='Scanning…';
@@ -154,7 +216,7 @@ button[disabled]{opacity:.55;cursor:default}
           (n.ssid||'').replace(/</g,'&lt;')+' ('+n.rssi+' dBm'+lockIcon(n.auth)+')</option>'
       }).join('');
       st.textContent=nets.length+' nearby';
-    }).catch(function(e){
+    }).catch(function(){
       sel.innerHTML='<option value="">Scan failed</option>';
       st.textContent='';
       setManual(true);
@@ -166,6 +228,9 @@ button[disabled]{opacity:.55;cursor:default}
     e.preventDefault();
     var ssid=manualOn?text.value.trim():sel.value;
     if(!ssid){err.textContent='Pick or type a network name.';return}
+    var hVal=normHost(host.value);
+    if(!validHost(hVal)){err.textContent='Hostname must be 1-31 chars [a-z0-9-], no leading/trailing hyphen.';return}
+    var nVal=slave.checked?hVal:(dname.value.trim()||hVal);
     err.textContent='';
     save.disabled=true;
     var busymsg=document.getElementById('busymsg');
@@ -181,11 +246,24 @@ button[disabled]{opacity:.55;cursor:default}
           return;
         }
         busymsg.textContent='Wi-Fi credentials validated. Saving and rebooting…';
+        var url='http://'+hVal+'.local/';
+        redir.href=url;redir.textContent=url;
         f.style.display='none';busy.classList.add('show');tg.textContent=ssid;
-        return fetch('/api/wifi/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-          .then(function(){
-            var n=15;cd.textContent=n;
-            var t=setInterval(function(){n--;cd.textContent=n;if(n<=0)clearInterval(t)},1000);
+        var payload={hostname:hVal,device_name:nVal,snapcast_host:snap.value.trim()};
+        if(usbRow.style.display!=='none')payload.usb_auto_switch=!!usbAsw.checked;
+        return fetch('/api/wifi/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+          .then(function(r2){return r2.json().catch(function(){return {}})})
+          .then(function(c){
+            if(c&&c.redirect_url){url=c.redirect_url;redir.href=url;redir.textContent=url}
+            var n=15,done=false;cd.textContent=n;
+            function go(){if(done)return;done=true;window.location.href=url}
+            var t=setInterval(function(){
+              n--;cd.textContent=Math.max(0,n);
+              if(n<=8 && n%2===0){
+                fetch(url+'api/status',{mode:'no-cors',cache:'no-store'}).then(function(){clearInterval(t);go()}).catch(function(){});
+              }
+              if(n<=0){clearInterval(t);go()}
+            },1000);
           });
       })
       .catch(function(e2){err.textContent='Validate failed: '+e2;save.disabled=false});
@@ -636,10 +714,14 @@ static esp_err_t handle_source(httpd_req_t* req) {
   }
   if (s < 0) s = 0;
   if (s > 6) s = 6;
-#if CONFIG_BT_ENABLED
+#if HAL_HAS_USB_AUDIO
+  constexpr int kFallbackSrc = (int)AudioSource::Usb;
+#elif CONFIG_BT_ENABLED
   constexpr int kFallbackSrc = (int)AudioSource::Bluetooth;
 #else
   constexpr int kFallbackSrc = (int)AudioSource::Network;
+#endif
+#if !CONFIG_BT_ENABLED
   if (s == (int)AudioSource::Bluetooth) s = kFallbackSrc;
 #endif
   if (s == (int)AudioSource::Usb && !HAL_HAS_USB_AUDIO) s = kFallbackSrc;
