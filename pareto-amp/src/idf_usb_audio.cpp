@@ -57,6 +57,14 @@ constexpr uint32_t kIdleStopUs = 250000;
 geelen::AudioEngine* s_engine = nullptr;
 ConfigManager* s_cfg = nullptr;
 StreamBufferHandle_t s_pcm_sb = nullptr;
+StaticStreamBuffer_t s_pcm_sb_struct{};
+uint8_t* s_pcm_sb_storage = nullptr;
+
+// Kept off pumpTask's stack so the task fits comfortably inside 4096 B DRAM.
+uint8_t s_pump_rx[1024];
+int16_t s_resample_win[(256 + 1) * 2];
+int16_t s_resample_out[280 * 2];
+uint8_t s_dump_buf[256];
 
 std::atomic<bool> s_up{false};
 std::atomic<bool> s_streaming{false};
@@ -128,9 +136,8 @@ void resetResample() {
 
 void drainSb() {
   if (!s_pcm_sb) return;
-  uint8_t dump[256];
   while (xStreamBufferBytesAvailable(s_pcm_sb) > 0) {
-    (void)xStreamBufferReceive(s_pcm_sb, dump, sizeof(dump), 0);
+    (void)xStreamBufferReceive(s_pcm_sb, s_dump_buf, sizeof(s_dump_buf), 0);
   }
 }
 
@@ -154,24 +161,23 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
     s_step_adj_q16 = (uint32_t)((1 << 16) + (int32_t)((int64_t)ppm * (1 << 16) / 1000000LL));
   }
 
-  int16_t window[(256 + 1) * 2];
   size_t w_frames = 0;
   size_t consumed = 0;
   while (consumed < in_frames) {
     w_frames = 0;
     if (s_have_carry) {
-      window[0] = s_carry_frame[0];
-      window[1] = s_carry_frame[1];
+      s_resample_win[0] = s_carry_frame[0];
+      s_resample_win[1] = s_carry_frame[1];
       w_frames = 1;
     }
     const size_t room = 256 - w_frames;
     const size_t take = (in_frames - consumed) < room ? (in_frames - consumed) : room;
-    memcpy(window + w_frames * 2, in + consumed * 2, take * 2 * sizeof(int16_t));
+    memcpy(s_resample_win + w_frames * 2, in + consumed * 2, take * 2 * sizeof(int16_t));
     w_frames += take;
     consumed += take;
     if (w_frames < 2) {
-      s_carry_frame[0] = window[0];
-      s_carry_frame[1] = window[1];
+      s_carry_frame[0] = s_resample_win[0];
+      s_carry_frame[1] = s_resample_win[1];
       s_have_carry = true;
       return;
     }
@@ -181,36 +187,34 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
     const uint32_t step = (uint32_t)(((uint64_t)base_step * (uint64_t)s_step_adj_q16) >> 16);
     const uint32_t end_q16 = (uint32_t)((w_frames - 1) << 16);
 
-    int16_t out[280 * 2];
     size_t out_frames = 0;
     while (s_pos_q16 < end_q16 && out_frames < 280) {
       const uint32_t idx = s_pos_q16 >> 16;
       const uint32_t frac = s_pos_q16 & 0xFFFF;
       const uint32_t inv = 0x10000 - frac;
-      const int16_t* f0 = &window[idx * 2];
-      const int16_t* f1 = &window[(idx + 1) * 2];
+      const int16_t* f0 = &s_resample_win[idx * 2];
+      const int16_t* f1 = &s_resample_win[(idx + 1) * 2];
       for (int ch = 0; ch < 2; ch++) {
         int32_t v = (int32_t)((f0[ch] * (int32_t)inv + f1[ch] * (int32_t)frac) >> 16);
-        out[out_frames * 2 + ch] = (int16_t)v;
+        s_resample_out[out_frames * 2 + ch] = (int16_t)v;
       }
       ++out_frames;
       s_pos_q16 += step;
     }
 
-    s_carry_frame[0] = window[(w_frames - 1) * 2];
-    s_carry_frame[1] = window[(w_frames - 1) * 2 + 1];
+    s_carry_frame[0] = s_resample_win[(w_frames - 1) * 2];
+    s_carry_frame[1] = s_resample_win[(w_frames - 1) * 2 + 1];
     s_have_carry = true;
     if (s_pos_q16 >= end_q16) s_pos_q16 -= end_q16;
 
     if (out_frames > 0) {
-      s_engine->feedPCM(reinterpret_cast<const uint8_t*>(out),
+      s_engine->feedPCM(reinterpret_cast<const uint8_t*>(s_resample_out),
                         out_frames * 2 * sizeof(int16_t));
     }
   }
 }
 
 void pumpTask(void* /*arg*/) {
-  uint8_t buf[1024];
   size_t prefix = 0;
   ESP_LOGI(TAG, "usb_pump up (core 0, prio 10, host %u Hz -> %u Hz)",
            (unsigned)kHostRateHz, (unsigned)geelen::SAMPLE_RATE);
@@ -239,15 +243,15 @@ void pumpTask(void* /*arg*/) {
       }
     }
 
-    const size_t n = xStreamBufferReceive(s_pcm_sb, buf + prefix, sizeof(buf) - prefix,
+    const size_t n = xStreamBufferReceive(s_pcm_sb, s_pump_rx + prefix, sizeof(s_pump_rx) - prefix,
                                           pdMS_TO_TICKS(20));
     const size_t total = prefix + n;
     const size_t aligned = total & ~(size_t)3;
     if (aligned >= 4) {
-      resampleAndFeed(buf, (uint32_t)aligned);
+      resampleAndFeed(s_pump_rx, (uint32_t)aligned);
     }
     prefix = total - aligned;
-    if (prefix > 0 && aligned > 0) memmove(buf, buf + aligned, prefix);
+    if (prefix > 0 && aligned > 0) memmove(s_pump_rx, s_pump_rx + aligned, prefix);
   }
 }
 
@@ -265,7 +269,14 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
   releaseUsbSerialJtag();
 
   if (!s_pcm_sb) {
-    s_pcm_sb = xStreamBufferCreateWithCaps(kPcmSbBytes, 4, MALLOC_CAP_SPIRAM);
+    if (!s_pcm_sb_storage) {
+      s_pcm_sb_storage = (uint8_t*)heap_caps_malloc(kPcmSbBytes, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_pcm_sb_storage) {
+      ESP_LOGE(TAG, "StreamBuffer storage alloc failed");
+      return false;
+    }
+    s_pcm_sb = xStreamBufferCreateStatic(kPcmSbBytes, 4, s_pcm_sb_storage, &s_pcm_sb_struct);
     if (!s_pcm_sb) {
       ESP_LOGE(TAG, "StreamBuffer create failed");
       return false;
@@ -275,8 +286,7 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
   // Low-latency PC soundcard prefill (arbitrator updates this dynamically on handoff).
   s_engine->setPrefillConfig(100, 25);
 
-  if (xTaskCreatePinnedToCoreWithCaps(pumpTask, "usb_pump", 4096, nullptr, 10, nullptr, 0,
-                                      MALLOC_CAP_INTERNAL) != pdPASS) {
+  if (xTaskCreatePinnedToCore(pumpTask, "usb_pump", 4096, nullptr, 10, nullptr, 0) != pdPASS) {
     ESP_LOGE(TAG, "usb_pump task create failed");
     return false;
   }
