@@ -25,6 +25,7 @@ const MODES = [
   {
     id: "bluetooth",
     label: "Bluetooth",
+    requiresBt: true,
     icon: IcoHeadphones,
     blurb:
       "Pair your phone, laptop, or tablet directly. Best when you're the " +
@@ -283,11 +284,13 @@ export default function Mode({ api, toast }) {
 
   if (!state) return html`<div class="stub">Loading…</div>`;
 
+  const supportsBt = state.supports_bt !== false;
+
   return html`
     <h1 class="page__title">Mode</h1>
     <p class="page__subtitle">
       Pick which source drives the amplifier. Any mode change reboots the device
-      so the firmware can start or stop Bluetooth, Snapclient, DLNA, AirPlay, USB, or the test generator.
+      so the firmware can start or stop ${supportsBt ? "Bluetooth, " : ""}Snapclient, DLNA, AirPlay, USB, or the test generator.
     </p>
     ${apOnly ? html`<p class="banner banner--warn" style="margin-bottom:var(--sp-4)">
       Setup hotspot only — Snapcast to a home-LAN server and DLNA from a phone on
@@ -297,8 +300,9 @@ export default function Mode({ api, toast }) {
     <div class="card" style="margin-bottom: var(--sp-5); max-width: 520px;">
       <div class="card__title">Voice feedback</div>
       <p style="color: var(--fg-1); margin: var(--sp-3) 0;">
-        Short spoken cues from built-in clips (Wi‑Fi and input mode at boot;
-        Bluetooth connected and pairing while in BT mode).
+        Short spoken cues from built-in clips (${supportsBt
+          ? "Wi-Fi and input mode at boot; Bluetooth connected and pairing while in BT mode"
+          : "Wi-Fi and input mode at boot"}).
       </p>
       <label style="display:flex; align-items:center; gap: var(--sp-3);">
         <span class="switch">
@@ -315,7 +319,7 @@ export default function Mode({ api, toast }) {
     </div>
 
     <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr))">
-      ${MODES.filter((m) => (!m.requiresUsb || state.supports_usb) && (!m.requiresAirplay || state.supports_airplay) && (!m.requiresSpotify || state.supports_spotify)).map((m) => {
+      ${MODES.filter((m) => (!m.requiresBt || supportsBt) && (!m.requiresUsb || state.supports_usb) && (!m.requiresAirplay || state.supports_airplay) && (!m.requiresSpotify || state.supports_spotify)).map((m) => {
         const isActive = active === m.id;
         return html`
           <div key=${m.id} class="card" style=${{

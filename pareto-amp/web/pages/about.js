@@ -26,7 +26,7 @@ function Row({ k, v, mono = false, children }) {
   `;
 }
 
-function IdentityEditor({ api, toast, ident, onSaved }) {
+function IdentityEditor({ api, toast, ident, supportsBt, onSaved }) {
   const [name, setName] = useState(ident.device_name || "");
   const [hostname, setHostname] = useState(ident.hostname || "");
   const [sta, setSta] = useState(ident.mac?.sta?.current || "");
@@ -47,6 +47,7 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
   }, [ident]);
 
   useEffect(() => {
+    if (!supportsBt) return;
     let cancelled = false;
     api.getBluetooth().then(
       (b) => {
@@ -57,7 +58,7 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
       () => {},
     );
     return () => { cancelled = true; };
-  }, []);
+  }, [supportsBt]);
 
   const mdnsUrl = hostname ? `http://${hostname}.local/` : "";
 
@@ -76,12 +77,14 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
       } else if (ident.mac?.sta?.overridden) {
         patch.sta_mac = null;
       }
-      if (overBt) {
-        if (bt.toLowerCase() !== btCur || !ident.mac?.bt?.overridden) patch.bt_mac = bt;
-      } else if (ident.mac?.bt?.overridden) {
-        patch.bt_mac = null;
+      if (supportsBt) {
+        if (overBt) {
+          if (bt.toLowerCase() !== btCur || !ident.mac?.bt?.overridden) patch.bt_mac = bt;
+        } else if (ident.mac?.bt?.overridden) {
+          patch.bt_mac = null;
+        }
       }
-      const pinDirty = pin !== pinOrig;
+      const pinDirty = supportsBt && pin !== pinOrig;
       if (pinDirty && !/^\d{4}$/.test(pin)) {
         throw new Error("Bluetooth PIN must be exactly 4 digits");
       }
@@ -111,16 +114,19 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
     <div class="card about-grid__span-all">
       <div class="card__title">Identity</div>
       <p class="page__subtitle" style="margin:0 0 12px">
-        Friendly name is shown in Bluetooth, DLNA, and mDNS. Hostname is the
-        DHCP / <code>.local</code> label. Custom MACs reboot the device, break
-        existing BT pairing, and may change the DHCP IP.
+        ${supportsBt
+          ? html`Friendly name is shown in Bluetooth, DLNA, and mDNS. Hostname is the
+              DHCP / <code>.local</code> label. Custom MACs reboot the device, break
+              existing BT pairing, and may change the DHCP IP.`
+          : html`Friendly name is shown in AirPlay, Spotify, DLNA, and mDNS. Hostname is the
+              DHCP / <code>.local</code> label. Custom MACs reboot the device and may change the DHCP IP.`}
       </p>
       <div class="about-ident">
         <div class="field">
           <label class="field__label" for="id-name">Device name</label>
           <input id="id-name" class="input" type="text" maxlength="31" value=${name}
             disabled=${busy} onInput=${(e) => setName(e.target.value)} />
-          <div class="about-ident__hint card__sub">Bluetooth, DLNA, mDNS instance</div>
+          <div class="about-ident__hint card__sub">${supportsBt ? "Bluetooth, DLNA, mDNS instance" : "AirPlay, Spotify, DLNA, mDNS instance"}</div>
         </div>
         <div class="field">
           <label class="field__label" for="id-host">Hostname</label>
@@ -150,32 +156,34 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
             <span>Factory ${ident.mac?.sta?.factory || "—"}</span>
           </div>
         </div>
-        <div class="field">
-          <label class="field__label" for="id-bt">Bluetooth MAC</label>
-          <input id="id-bt" class="input" type="text" maxlength="17" value=${bt}
-            disabled=${busy || !overBt} style="font-family:var(--font-mono)"
-            onInput=${(e) => setBt(e.target.value)} />
-          <div class="about-ident__hint card__sub">
-            <label>
-              <input type="checkbox" checked=${overBt} disabled=${busy}
-                onChange=${(e) => {
-                  setOverBt(e.target.checked);
-                  if (!e.target.checked) setBt(ident.mac?.bt?.factory || bt);
-                }} />
-              Override
-            </label>
-            <span>Factory ${ident.mac?.bt?.factory || "—"}</span>
+        ${supportsBt ? html`
+          <div class="field">
+            <label class="field__label" for="id-bt">Bluetooth MAC</label>
+            <input id="id-bt" class="input" type="text" maxlength="17" value=${bt}
+              disabled=${busy || !overBt} style="font-family:var(--font-mono)"
+              onInput=${(e) => setBt(e.target.value)} />
+            <div class="about-ident__hint card__sub">
+              <label>
+                <input type="checkbox" checked=${overBt} disabled=${busy}
+                  onChange=${(e) => {
+                    setOverBt(e.target.checked);
+                    if (!e.target.checked) setBt(ident.mac?.bt?.factory || bt);
+                  }} />
+                Override
+              </label>
+              <span>Factory ${ident.mac?.bt?.factory || "—"}</span>
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label class="field__label" for="id-pin">Bluetooth PIN</label>
-          <input id="id-pin" class="input" type="text" inputmode="numeric" pattern="[0-9]*"
-            maxlength="4" value=${pin} disabled=${busy} style="font-family:var(--font-mono)"
-            onInput=${(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} />
-          <div class="about-ident__hint card__sub">
-            Legacy pairing only. Changing the PIN does not unpair phones.
+          <div class="field">
+            <label class="field__label" for="id-pin">Bluetooth PIN</label>
+            <input id="id-pin" class="input" type="text" inputmode="numeric" pattern="[0-9]*"
+              maxlength="4" value=${pin} disabled=${busy} style="font-family:var(--font-mono)"
+              onInput=${(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} />
+            <div class="about-ident__hint card__sub">
+              Legacy pairing only. Changing the PIN does not unpair phones.
+            </div>
           </div>
-        </div>
+        ` : ""}
       </div>
       <button type="button" class="btn btn--primary" style="margin-top:14px"
         disabled=${busy} onClick=${() => save()}>Save identity</button>
@@ -186,14 +194,20 @@ function IdentityEditor({ api, toast, ident, onSaved }) {
 export default function About({ api, toast }) {
   const [sys, setSys] = useState(null);
   const [ident, setIdent] = useState(null);
+  const [supportsBt, setSupportsBt] = useState(false);
   const [err, setErr] = useState(null);
 
   function load() {
-    return Promise.all([api.getSystemIdentity(), api.getSystemMetrics(), api.getIdentity()])
-      .then(([id, m, identBody]) => {
-        setSys({ ...id, ...m });
-        setIdent(identBody && !identBody._unimplemented ? identBody : (id && id.identity) || null);
-      });
+    return Promise.all([
+      api.getSystemIdentity(),
+      api.getSystemMetrics(),
+      api.getIdentity(),
+      api.getState().catch(() => null),
+    ]).then(([id, m, identBody, st]) => {
+      setSys({ ...id, ...m });
+      setIdent(identBody && !identBody._unimplemented ? identBody : (id && id.identity) || null);
+      setSupportsBt(st ? st.supports_bt !== false : false);
+    });
   }
 
   useEffect(() => {
@@ -213,7 +227,7 @@ export default function About({ api, toast }) {
     <p class="page__subtitle">Firmware, hardware and references.</p>
 
     <div class="about-grid">
-      ${ident ? html`<${IdentityEditor} api=${api} toast=${toast} ident=${ident} onSaved=${setIdent} />` : ""}
+      ${ident ? html`<${IdentityEditor} api=${api} toast=${toast} ident=${ident} supportsBt=${supportsBt} onSaved=${setIdent} />` : ""}
 
       <${Card} title="Firmware">
         <${Row} k="Version"     v=${fw.version} mono />
@@ -239,7 +253,7 @@ export default function About({ api, toast }) {
         <${Row} k="Hostname"    v=${net.hostname} mono />
         <${Row} k="STA MAC"     v=${net.sta_mac} mono />
         <${Row} k="AP MAC"      v=${net.ap_mac} mono />
-        <${Row} k="BT MAC"      v=${net.bt_mac} mono />
+        ${supportsBt && net.bt_mac ? html`<${Row} k="BT MAC"      v=${net.bt_mac} mono />` : ""}
         <${Row} k="IP"          v=${wifi.ip} mono />
         <${Row} k="SSID"        v=${wifi.ssid} />
       </${Card}>

@@ -134,6 +134,19 @@ function ResetRow({ api, toast, scope }) {
 }
 
 export default function Reset({ api, toast }) {
+  const [supportsBt, setSupportsBt] = useState(false);
+
+  useEffect(() => api.subscribeState((s) => {
+    if (s) setSupportsBt(s.supports_bt !== false);
+  }), []);
+
+  const factoryScope = supportsBt
+    ? FACTORY
+    : {
+        ...FACTORY,
+        blurb: "Wipe all persistent state: WiFi, Snapcast, DLNA, EQ, presets, volume, device name. The device will reboot and come up in Wi-Fi provisioning mode.",
+      };
+
   return html`
     <h1 class="page__title">Reset</h1>
     <p class="page__subtitle">
@@ -143,12 +156,14 @@ export default function Reset({ api, toast }) {
 
     ${SECTIONS.map((section) => html`
       <h2 class="section-title">${section.title}</h2>
-      ${section.scopes.map((s) => html`
-        <${ResetRow} key=${s.id} api=${api} toast=${toast} scope=${s} />
-      `)}
+      ${section.scopes
+        .filter((s) => supportsBt || s.id !== "bluetooth")
+        .map((s) => html`
+          <${ResetRow} key=${s.id} api=${api} toast=${toast} scope=${s} />
+        `)}
     `)}
 
     <h2 class="section-title section-title--danger">Danger zone</h2>
-    <${ResetRow} api=${api} toast=${toast} scope=${FACTORY} />
+    <${ResetRow} api=${api} toast=${toast} scope=${factoryScope} />
   `;
 }

@@ -247,7 +247,11 @@ void ConfigManager::loadDefaults() {
   config_.voice_feedback = true;
   config_.wifi_ps = WifiPsMode::None;
 
+#if CONFIG_BT_ENABLED
   audio_source_ = AudioSource::Bluetooth;
+#else
+  audio_source_ = AudioSource::Network;
+#endif
   snapcast_host_[0] = '\0';
   snapcast_port_ = SNAPCAST_PORT_DEFAULT;
   wifi_ssid_[0] = '\0';
@@ -564,21 +568,34 @@ bool ConfigManager::load() {
   uint8_t src = 0;
   bool source_needs_migration = false;
   if (nvs_get_u8(h, NVS_KEY_SOURCE, &src) == ESP_OK) {
+#if CONFIG_BT_ENABLED
+    constexpr AudioSource kFallbackSource = AudioSource::Bluetooth;
+    constexpr const char* kFallbackName = "Bluetooth";
+#else
+    constexpr AudioSource kFallbackSource = AudioSource::Network;
+    constexpr const char* kFallbackName = "Snapcast";
+#endif
     if (src > (uint8_t)AudioSource::Spotify) {
-      ESP_LOGW(TAG, "Migrating unknown audio source %u -> Bluetooth", (unsigned)src);
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "Migrating unknown audio source %u -> %s", (unsigned)src, kFallbackName);
+      audio_source_ = kFallbackSource;
       source_needs_migration = true;
+#if !CONFIG_BT_ENABLED
+    } else if (src == (uint8_t)AudioSource::Bluetooth) {
+      ESP_LOGW(TAG, "Bluetooth source disabled on this build; migrating to %s", kFallbackName);
+      audio_source_ = kFallbackSource;
+      source_needs_migration = true;
+#endif
     } else if (src == (uint8_t)AudioSource::Usb && !HAL_HAS_USB_AUDIO) {
-      ESP_LOGW(TAG, "USB audio source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "USB audio source not supported on this board; migrating to %s", kFallbackName);
+      audio_source_ = kFallbackSource;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) {
-      ESP_LOGW(TAG, "AirPlay source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "AirPlay source not supported on this board; migrating to %s", kFallbackName);
+      audio_source_ = kFallbackSource;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::Spotify && !HAL_HAS_SPOTIFY) {
-      ESP_LOGW(TAG, "Spotify source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "Spotify source not supported on this board; migrating to %s", kFallbackName);
+      audio_source_ = kFallbackSource;
       source_needs_migration = true;
     } else {
       audio_source_ = (AudioSource)src;
@@ -954,14 +971,20 @@ void ConfigManager::setHeadroom(HeadroomMode mode, float manual_db) {
 // ---- Audio source / Snapcast / WiFi --------------------------------------
 
 void ConfigManager::setAudioSource(AudioSource s) {
+#if CONFIG_BT_ENABLED
+  constexpr AudioSource kFallbackSource = AudioSource::Bluetooth;
+#else
+  constexpr AudioSource kFallbackSource = AudioSource::Network;
+  if (s == AudioSource::Bluetooth) s = kFallbackSource;
+#endif
 #if !HAL_HAS_USB_AUDIO
-  if (s == AudioSource::Usb) s = AudioSource::Bluetooth;
+  if (s == AudioSource::Usb) s = kFallbackSource;
 #endif
 #if !HAL_HAS_AIRPLAY
-  if (s == AudioSource::AirPlay) s = AudioSource::Bluetooth;
+  if (s == AudioSource::AirPlay) s = kFallbackSource;
 #endif
 #if !HAL_HAS_SPOTIFY
-  if (s == AudioSource::Spotify) s = AudioSource::Bluetooth;
+  if (s == AudioSource::Spotify) s = kFallbackSource;
 #endif
   audio_source_ = s;
   markDirtyNet();

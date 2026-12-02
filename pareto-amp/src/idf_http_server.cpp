@@ -636,9 +636,15 @@ static esp_err_t handle_source(httpd_req_t* req) {
   }
   if (s < 0) s = 0;
   if (s > 6) s = 6;
-  if (s == (int)AudioSource::Usb && !HAL_HAS_USB_AUDIO) s = 0;
-  if (s == (int)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) s = 0;
-  if (s == (int)AudioSource::Spotify && !HAL_HAS_SPOTIFY) s = 0;
+#if CONFIG_BT_ENABLED
+  constexpr int kFallbackSrc = (int)AudioSource::Bluetooth;
+#else
+  constexpr int kFallbackSrc = (int)AudioSource::Network;
+  if (s == (int)AudioSource::Bluetooth) s = kFallbackSrc;
+#endif
+  if (s == (int)AudioSource::Usb && !HAL_HAS_USB_AUDIO) s = kFallbackSrc;
+  if (s == (int)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) s = kFallbackSrc;
+  if (s == (int)AudioSource::Spotify && !HAL_HAS_SPOTIFY) s = kFallbackSrc;
   cfg->setAudioSource((AudioSource)s);
   cfg->save();
 

@@ -321,25 +321,35 @@ void AudioEngine::flush() {
 }
 
 void AudioEngine::feedPCM(const uint8_t* data, size_t len_bytes) {
-  if (!ring_buf_ || !data) return;
+  if (!ring_buf_ || !data || len_bytes < sizeof(int16_t)) return;
   if (producer_mutex_) xSemaphoreTake((SemaphoreHandle_t)producer_mutex_, portMAX_DELAY);
-  size_t num_samples = len_bytes / sizeof(int16_t);
+  const size_t num_samples = len_bytes / sizeof(int16_t);
   const int16_t* src = (const int16_t*)data;
   size_t head = ring_head_.load(std::memory_order_relaxed);
-  for (size_t i = 0; i < num_samples; i++) {
-    size_t next = (head + 1) % ring_cap_;
-    const size_t tail = ring_tail_.load(std::memory_order_acquire);
-    if (next == tail) {
-      overflows_++;
-      break;
-    }
-    ring_buf_[head] = src[i];
-    head = next;
+  const size_t tail = ring_tail_.load(std::memory_order_acquire);
+  const size_t used = (head >= tail) ? (head - tail) : (ring_cap_ - tail + head);
+  const size_t free_samples = (ring_cap_ - 1) - used;
+  size_t to_copy = num_samples;
+  if (to_copy > free_samples) {
+    overflows_ += (uint32_t)(to_copy - free_samples);
+    to_copy = free_samples;
   }
-  ring_head_.store(head, std::memory_order_release);
+  if (to_copy > 0) {
+    const size_t first = (to_copy < (ring_cap_ - head)) ? to_copy : (ring_cap_ - head);
+    memcpy(ring_buf_ + head, src, first * sizeof(int16_t));
+    if (to_copy > first) {
+      memcpy(ring_buf_, src + first, (to_copy - first) * sizeof(int16_t));
+    }
+    head += to_copy;
+    if (head >= ring_cap_) head -= ring_cap_;
+    ring_head_.store(head, std::memory_order_release);
+  }
   if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
 }
 
+#if defined(__XTENSA__)
+__attribute__((optimize("O2")))
+#endif
 IRAM_ATTR void AudioEngine::processSamples(int16_t* buf, size_t num_frames) {
   const bool mono = mono_;
   const bool muted = muted_;
@@ -350,54 +360,91 @@ IRAM_ATTR void AudioEngine::processSamples(int16_t* buf, size_t num_frames) {
   const float hr = headroom_linear_;
 
   if (num_frames > 128) num_frames = 128;
-  float work[128 * 2];
+  float workL[128];
+  float workR[128];
 
   Cascade& c = cascade_;
   const bool eq_active = c.enabled && c.stage_count > 0;
-  // Ganged stereo DF1: same b0..a2 for L and R, independent delay state.
-  // A split Amped curve would still be N_L + N_R evals (not 2× this loop)
-  // but extra DRAM coeff loads on a path that already reports dma_wait
-  // ~12–20% on Amped-WROVER. Keep one stage list; see docs/eq.md.
-  for (size_t f = 0; f < num_frames; f++) {
-    float L = (float)buf[f * 2];
-    float R = (float)buf[f * 2 + 1];
-    if (eq_active) {
-      for (uint8_t si = 0; si < c.stage_count; ++si) {
-        const EqStage& st = c.stages[si];
-        const float x0L = L;
-        const float x0R = R;
-        float y0L, y0R;
-        if (st.kind == EqStageKind::Biquad) {
-          y0L = st.b0 * x0L + st.b1 * c.zx1[si][0] + st.b2 * c.zx2[si][0] - st.a1 * c.zy1[si][0] -
-                st.a2 * c.zy2[si][0];
-          y0R = st.b0 * x0R + st.b1 * c.zx1[si][1] + st.b2 * c.zx2[si][1] - st.a1 * c.zy1[si][1] -
-                st.a2 * c.zy2[si][1];
-          c.zx2[si][0] = c.zx1[si][0];
-          c.zx1[si][0] = x0L;
-          c.zy2[si][0] = c.zy1[si][0];
-          c.zy1[si][0] = y0L;
-          c.zx2[si][1] = c.zx1[si][1];
-          c.zx1[si][1] = x0R;
-          c.zy2[si][1] = c.zy1[si][1];
-          c.zy1[si][1] = y0R;
-        } else {
-          y0L = st.b0 * x0L + st.b1 * c.zx1[si][0] - st.a1 * c.zy1[si][0];
-          y0R = st.b0 * x0R + st.b1 * c.zx1[si][1] - st.a1 * c.zy1[si][1];
-          c.zx1[si][0] = x0L;
-          c.zy1[si][0] = y0L;
-          c.zx1[si][1] = x0R;
-          c.zy1[si][1] = y0R;
-          c.zx2[si][0] = c.zx2[si][1] = 0.f;
-          c.zy2[si][0] = c.zy2[si][1] = 0.f;
-        }
-        L = y0L;
-        R = y0R;
-      }
+
+  if (!eq_active) {
+    for (size_t f = 0; f < num_frames; f++) {
+      workL[f] = (float)buf[f * 2] * hr;
+      workR[f] = (float)buf[f * 2 + 1] * hr;
     }
-    L *= hr;
-    R *= hr;
-    work[f * 2] = L;
-    work[f * 2 + 1] = R;
+  } else {
+    for (size_t f = 0; f < num_frames; f++) {
+      workL[f] = (float)buf[f * 2];
+      workR[f] = (float)buf[f * 2 + 1];
+    }
+
+    // Stage-outer loop keeps b0..a2 and delay state in FPU registers across the
+    // whole 128-frame chunk instead of reloading per sample.
+    for (uint8_t si = 0; si < c.stage_count; ++si) {
+      const EqStage& st = c.stages[si];
+      const float b0 = st.b0;
+      const float b1 = st.b1;
+      const float b2 = st.b2;
+      const float a1 = st.a1;
+      const float a2 = st.a2;
+      float zx1L = c.zx1[si][0];
+      float zx2L = c.zx2[si][0];
+      float zy1L = c.zy1[si][0];
+      float zy2L = c.zy2[si][0];
+      float zx1R = c.zx1[si][1];
+      float zx2R = c.zx2[si][1];
+      float zy1R = c.zy1[si][1];
+      float zy2R = c.zy2[si][1];
+
+      if (st.kind == EqStageKind::Biquad) {
+        for (size_t f = 0; f < num_frames; ++f) {
+          const float x0L = workL[f];
+          const float y0L = b0 * x0L + b1 * zx1L + b2 * zx2L - a1 * zy1L - a2 * zy2L;
+          zx2L = zx1L;
+          zx1L = x0L;
+          zy2L = zy1L;
+          zy1L = y0L;
+          workL[f] = y0L;
+
+          const float x0R = workR[f];
+          const float y0R = b0 * x0R + b1 * zx1R + b2 * zx2R - a1 * zy1R - a2 * zy2R;
+          zx2R = zx1R;
+          zx1R = x0R;
+          zy2R = zy1R;
+          zy1R = y0R;
+          workR[f] = y0R;
+        }
+      } else {
+        for (size_t f = 0; f < num_frames; ++f) {
+          const float x0L = workL[f];
+          const float y0L = b0 * x0L + b1 * zx1L - a1 * zy1L;
+          zx1L = x0L;
+          zy1L = y0L;
+          workL[f] = y0L;
+
+          const float x0R = workR[f];
+          const float y0R = b0 * x0R + b1 * zx1R - a1 * zy1R;
+          zx1R = x0R;
+          zy1R = y0R;
+          workR[f] = y0R;
+        }
+        zx2L = zx2R = 0.f;
+        zy2L = zy2R = 0.f;
+      }
+
+      c.zx1[si][0] = zx1L;
+      c.zx2[si][0] = zx2L;
+      c.zy1[si][0] = zy1L;
+      c.zy2[si][0] = zy2L;
+      c.zx1[si][1] = zx1R;
+      c.zx2[si][1] = zx2R;
+      c.zy1[si][1] = zy1R;
+      c.zy2[si][1] = zy2R;
+    }
+
+    for (size_t f = 0; f < num_frames; ++f) {
+      workL[f] *= hr;
+      workR[f] *= hr;
+    }
   }
 
   // Short-circuit the true-peak limiter when the cascade is bypassed and the
@@ -411,14 +458,14 @@ IRAM_ATTR void AudioEngine::processSamples(int16_t* buf, size_t num_frames) {
   if (!skip_pk_scan) {
     float pk = 0.f;
     for (size_t f = 0; f < num_frames; ++f) {
-      float a = fabsf(work[f * 2]);
+      float a = fabsf(workL[f]);
       if (a > pk) pk = a;
-      a = fabsf(work[f * 2 + 1]);
+      a = fabsf(workR[f]);
       if (a > pk) pk = a;
     }
     for (size_t f = 0; f + 1 < num_frames; ++f) {
-      float mL = 0.5f * (work[f * 2] + work[(f + 1) * 2]);
-      float mR = 0.5f * (work[f * 2 + 1] + work[(f + 1) * 2 + 1]);
+      float mL = 0.5f * (workL[f] + workL[f + 1]);
+      float mR = 0.5f * (workR[f] + workR[f + 1]);
       float a = fabsf(mL);
       if (a > pk) pk = a;
       a = fabsf(mR);
@@ -447,8 +494,8 @@ IRAM_ATTR void AudioEngine::processSamples(int16_t* buf, size_t num_frames) {
   const float scale = intersample_limiter_gain_;
 
   for (size_t f = 0; f < num_frames; f++) {
-    float L = work[f * 2] * scale;
-    float R = work[f * 2 + 1] * scale;
+    float L = workL[f] * scale;
+    float R = workR[f] * scale;
     if (mono) {
       const float M = (L + R) * 0.5f;
       L = M;
@@ -511,12 +558,7 @@ bool AudioEngine::process() {
       }
     }
 
-    size_t temp_tail = ring_tail_.load(std::memory_order_relaxed);
-    const size_t head = ring_head_.load(std::memory_order_acquire);
-    while (temp_tail != head && rd < chunk_samples) {
-      process_buf[rd++] = ring_buf_[temp_tail];
-      temp_tail = (temp_tail + 1) % ring_cap_;
-    }
+    rd = (fill_samples < chunk_samples) ? fill_samples : chunk_samples;
 
     if (rd == 0) {
       underruns_++;
@@ -524,6 +566,15 @@ bool AudioEngine::process() {
       if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
       return false;
     }
+
+    size_t temp_tail = ring_tail_.load(std::memory_order_relaxed);
+    const size_t first = (rd < (ring_cap_ - temp_tail)) ? rd : (ring_cap_ - temp_tail);
+    memcpy(process_buf, ring_buf_ + temp_tail, first * sizeof(int16_t));
+    if (rd > first) {
+      memcpy(process_buf + first, ring_buf_, (rd - first) * sizeof(int16_t));
+    }
+    temp_tail += rd;
+    if (temp_tail >= ring_cap_) temp_tail -= ring_cap_;
 
     ring_tail_.store(temp_tail, std::memory_order_release);
     if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);

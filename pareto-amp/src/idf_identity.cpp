@@ -252,9 +252,11 @@ void identityAddJson(cJSON* dest, ConfigManager* cfg, bool include_macs) {
   if (esp_read_mac(cur, ESP_MAC_WIFI_SOFTAP) == ESP_OK) {
     add_mac_obj_(mac, "ap", cur, s_factory_ap, cfg->hasStaMacOverride());
   }
+#if CONFIG_BT_ENABLED
   if (esp_read_mac(cur, ESP_MAC_BT) == ESP_OK) {
     add_mac_obj_(mac, "bt", cur, s_factory_bt, cfg->hasBtMacOverride());
   }
+#endif
   cJSON_AddItemToObject(dest, "mac", mac);
 }
 

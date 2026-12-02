@@ -326,7 +326,7 @@ export default function Overview({ api, navigate, toast }) {
         </div>
       </div>` : ""}
 
-    ${mode === "bluetooth"
+    ${state.supports_bt !== false && mode === "bluetooth"
       ? html`
         <div class="card" style="margin-top:var(--sp-4)">
           <div class="card__title">Bluetooth</div>

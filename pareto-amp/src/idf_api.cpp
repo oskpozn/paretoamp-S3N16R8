@@ -422,6 +422,11 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddStringToObject(root, "firmware", desc ? desc->version : "dev");
 
   cJSON_AddStringToObject(root, "mode", modeName(cfg->getAudioSource()));
+#if CONFIG_BT_ENABLED
+  cJSON_AddBoolToObject(root, "supports_bt", true);
+#else
+  cJSON_AddBoolToObject(root, "supports_bt", false);
+#endif
   cJSON_AddBoolToObject(root, "supports_usb", HAL_HAS_USB_AUDIO ? true : false);
   cJSON_AddBoolToObject(root, "supports_airplay", HAL_HAS_AIRPLAY ? true : false);
   cJSON_AddBoolToObject(root, "supports_spotify", HAL_HAS_SPOTIFY ? true : false);
@@ -490,11 +495,13 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddNumberToObject(tt, "dual_f2_hz", cfg->getTestToneDualF2Hz());
   cJSON_AddItemToObject(root, "test_tone", tt);
 
+#if CONFIG_BT_ENABLED
   cJSON* bt = cJSON_CreateObject();
   cJSON_AddBoolToObject(bt, "connected", a2dpIsConnected());
   cJSON_AddBoolToObject(bt, "discoverable", a2dpIsDiscoverable());
   cJSON_AddNumberToObject(bt, "window_ms_left", (double)a2dpPairingWindowMsLeft());
   cJSON_AddItemToObject(root, "bluetooth", bt);
+#endif
 
 #if HAL_HAS_USB_AUDIO
   cJSON* usb = cJSON_CreateObject();
@@ -628,10 +635,12 @@ static void appendSystemIdentity(cJSON* root, ConfigManager* cfg) {
     identityFormatMac(mac, mac_buf);
     cJSON_AddStringToObject(net, "ap_mac", mac_buf);
   }
+#if CONFIG_BT_ENABLED
   if (esp_read_mac(mac, ESP_MAC_BT) == ESP_OK) {
     identityFormatMac(mac, mac_buf);
     cJSON_AddStringToObject(net, "bt_mac", mac_buf);
   }
+#endif
   esp_netif_t* nif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
   if (nif) {
     const char* host = nullptr;
@@ -847,8 +856,20 @@ static esp_err_t handle_post_mode(httpd_req_t* req) {
   if (!mode || !parseModeName(mode, &next)) {
     cJSON_Delete(body);
     return send_err_json(req, HTTPD_400_BAD_REQUEST,
-                         "mode must be one of bluetooth|snapclient|dlna|test_tone|usb|airplay|spotify");
+#if CONFIG_BT_ENABLED
+                         "mode must be one of bluetooth|snapclient|dlna|test_tone|usb|airplay|spotify"
+#else
+                         "mode must be one of snapclient|dlna|test_tone|usb|airplay|spotify"
+#endif
+    );
   }
+#if !CONFIG_BT_ENABLED
+  if (next == AudioSource::Bluetooth) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST,
+                         "bluetooth mode is disabled on this build");
+  }
+#endif
   if (next == AudioSource::Usb && !HAL_HAS_USB_AUDIO) {
     cJSON_Delete(body);
     return send_err_json(req, HTTPD_400_BAD_REQUEST,
@@ -1211,6 +1232,7 @@ static esp_err_t handle_post_identity(httpd_req_t* req) {
   return ok;
 }
 
+#if CONFIG_BT_ENABLED
 // ---- /api/bluetooth -------------------------------------------------------
 
 static cJSON* bluetooth_json(ConfigManager* cfg, bool include_pin) {
@@ -1267,6 +1289,7 @@ static esp_err_t handle_post_bluetooth(httpd_req_t* req) {
   cJSON_Delete(body);
   return send_json(req, bluetooth_json(cfg, /*include_pin=*/true));
 }
+#endif  // CONFIG_BT_ENABLED
 
 // ---- /api/eq --------------------------------------------------------------
 
@@ -1978,8 +2001,10 @@ static esp_err_t handle_post_reset(httpd_req_t* req) {
   bool handled = true;
 
   if (!strcmp(scope, "wifi"))              { cfg->resetWifi(); reboot = true; }
+#if CONFIG_BT_ENABLED
   else if (!strcmp(scope, "bluetooth"))    { a2dpWipeBonds();
                                              cfg->resetBluetoothPairings(); reboot = true; }
+#endif
   else if (!strcmp(scope, "snapcast"))     { cfg->resetSnapcast();
                                              if (&on_snapcast_config_changed) on_snapcast_config_changed(); }
   else if (!strcmp(scope, "dlna"))         { cfg->resetDlna(); }
@@ -2046,8 +2071,10 @@ void registerApiHandlers(void* server_handle, ConfigManager* cfg) {
   reg("/api/device-name",        HTTP_POST,   handle_post_device_name);
   reg("/api/identity",           HTTP_GET,    handle_get_identity);
   reg("/api/identity",           HTTP_POST,   handle_post_identity);
+#if CONFIG_BT_ENABLED
   reg("/api/bluetooth",          HTTP_GET,    handle_get_bluetooth);
   reg("/api/bluetooth",          HTTP_POST,   handle_post_bluetooth);
+#endif
   reg("/api/eq",                 HTTP_POST,   handle_post_eq);
   reg("/api/eq/headroom",        HTTP_POST,   handle_post_eq_headroom);
   reg("/api/eq/presets",         HTTP_GET,    handle_get_presets);

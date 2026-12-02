@@ -4,7 +4,7 @@ Full merged factory image (bootloader + 16 MB partition table + `ota_0` app + SP
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `S3-Autoswitch-DLNA-Airplay-spotify.bin` | `11,665,408` bytes | `3CBF4DAB8CBFA2880BBE680438E710C867F2D6498A26285F2263711D770F4362` |
+| `S3-Autoswitch-DLNA-Airplay-spotify.bin` | `11,665,408` bytes | `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C` |
 
 ## Flashing (from `0x0`)
 
