@@ -123,13 +123,13 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 
 Default `16 MB` factory binary (`bootloader` + `partitions_s3_16mb.csv` + `ota_data` + `app` + `3 MB` SPIFFS Web UI & 8 voice prompts):
 
-- **Default (`v0.2.3`, `48 kHz` UAC2, USB default + full onboarding):** [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](firmware/S3-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
+- **Default (`v0.2.4`, `48 kHz` UAC2, USB default + full onboarding):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
 - All variants & checksums: [`firmware/README.md`](firmware/README.md) · [`firmware/SHA256SUMS.txt`](firmware/SHA256SUMS.txt)
 
 ```sh
 pip install esptool
 esptool --chip esp32s3 --port COM8 --baud 460800 erase-flash
-esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3-USB-Audio-Autoswitch-48k.bin
+esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin
 ```
 
 ### Option B — Build & Flash from Source (PlatformIO)

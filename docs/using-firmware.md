@@ -8,9 +8,9 @@ To build from source instead, see [Development](development.md) and [Amped-S3-N1
 
 | Board | Variant | File (`firmware/`) | Size | SHA-256 | `--chip` |
 | --- | --- | --- | --- | --- | --- |
-| **Amped-ESP32-S3-N16R8** | **`v0.2.3` *(default)*: 48 kHz UAC2, USB default + full onboarding** | [`S3-USB-Audio-Autoswitch-48k.bin`](../firmware/S3-USB-Audio-Autoswitch-48k.bin) | `11,665,408` B | `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF` | `esp32s3` |
-| Amped-ESP32-S3-N16R8 | `v0.2.2` legacy 44.1 kHz 1:1 UAC2 *(pre-onboarding update)* | [`S3-USB-Audio-Autoswitch-44k1.bin`](../firmware/S3-USB-Audio-Autoswitch-44k1.bin) | `11,665,408` B | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` | `esp32s3` |
-| Amped-ESP32-S3-N16R8 | `v0.2.1.1` baseline (Snapcast, AP1, Spotify, DLNA, pre-USB) | [`S3-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/S3-Autoswitch-DLNA-Airplay-spotify.bin) | `11,665,408` B | `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C` | `esp32s3` |
+| **Amped-ESP32-S3-N16R8** | **`v0.2.4` *(default)*: 48 kHz UAC2, USB default + full onboarding** | [`S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) | `11,665,408` B | `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF` | `esp32s3` |
+| Amped-ESP32-S3-N16R8 | `v0.2.2` legacy 44.1 kHz 1:1 UAC2 *(pre-onboarding update)* | [`S3N16R8-USB-Audio-Autoswitch-44k1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-44k1.bin) | `11,665,408` B | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` | `esp32s3` |
+| Amped-ESP32-S3-N16R8 | `v0.2.1.1` baseline (Snapcast, AP1, Spotify, DLNA, pre-USB) | [`S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin) | `11,665,408` B | `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C` | `esp32s3` |
 | Amped-ESP32-WROVER 4 MB | Maintained in [oskpozn/paretoamp-wrover-4mb](https://github.com/oskpozn/paretoamp-wrover-4mb) | `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` B | `DB9B970D4DF11956E7C9ABE9903B21B5BCF754A99BB49DCFEFB6011E369F3709` | `esp32` |
 
 Pinouts: [hardware/README.md](hardware/README.md) and [Amped-S3-N16R8 Wiring & Flashing](hardware/amped-s3-n16r8-wiring-flashing.md).
@@ -34,7 +34,7 @@ If flashing via the S3 native USB-C port while already running in USB audio mode
 
 ```sh
 esptool --chip esp32s3 --port COM8 --baud 460800 erase-flash
-esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3-USB-Audio-Autoswitch-48k.bin
+esptool --chip esp32s3 --port COM8 --baud 460800 write-flash 0x0 firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin
 ```
 
 ## 4. First boot

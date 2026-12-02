@@ -4,9 +4,19 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ---
 
+## `v0.2.4` — `S3N16R8` Firmware Release, Docs Consolidation & Mobile Redirect Refinement
+
+> **Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
+
+- Renamed all prebuilt binaries in `firmware/` to the `S3N16R8-*` prefix (`S3N16R8-USB-Audio-Autoswitch-48k.bin`, `S3N16R8-USB-Audio-Autoswitch-44k1.bin`, `S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin`) matching repository [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8).
+- Refined non-Windows post-save redirect (`probeIp()` returned by `POST /api/wifi/commit`, **8 s** countdown, removed `target="_blank"`/`window.open` for Android `CaptivePortalLogin` click handling, added 1-tap **Copy address** button, `scheduleRestart(1200)`).
+- Consolidated root changelogs and wiring/flashing guides into `docs/`, updated architecture/board/onboarding/firmware docs, ignored `AGENTS.md`, and merged `feat/usb-autoswitch` into `main`.
+
+---
+
 ## `v0.2.3-s3-usb-onboarding` — Low-Latency 48 kHz USB Default & Full Wi-Fi Onboarding
 
-> **Default factory image:** [`firmware/S3-USB-Audio-Autoswitch-48k.bin`](../firmware/S3-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
+> **Factory image:** `S3N16R8-USB-Audio-Autoswitch-48k.bin` (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
 
 ### Highlights
 
@@ -37,7 +47,7 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 - **USB Audio Burp / Dropout Fix:**
   - Replaced `uxTaskGetSystemState()` in `pareto-amp/src/idf_cpu_sampler.cpp` (which paused scheduling for `4.3–6.1 ms` every second) with O(1) `ulTaskGetIdleRunTimeCounterForCore()` + `portGET_RUN_TIME_COUNTER_VALUE()`.
   - Drained `tud_audio_n_read` directly in `tud_audio_rx_done_isr`, bumped `CONFIG_UAC_SPK_NEW_PLAY_INTERVAL` to `100 ms`, and moved `StreamBuffer` / `usb_pump` buffers to static DRAM/PSRAM (`kPcmSbBytes = 24 KiB`).
-- *(Legacy `44.1 kHz` 1:1 test image kept in [`firmware/S3-USB-Audio-Autoswitch-44k1.bin`](../firmware/S3-USB-Audio-Autoswitch-44k1.bin), SHA-256 `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F`, pre-onboarding update.)*
+- *(Legacy `44.1 kHz` 1:1 test image kept in [`firmware/S3N16R8-USB-Audio-Autoswitch-44k1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-44k1.bin), SHA-256 `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F`, pre-onboarding update.)*
 
 ---
 
@@ -48,7 +58,7 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
   - Updated `AccessKeyFetcher.cpp` to `login5` v3 (`LOGIN5_CLIENT_ID`), added bounds checks in `TrackQueue.cpp`, dual PSRAM/DRAM allocation guards in `BellTask.h`, and raised `mercury_dispatcher` stack to `8 KiB`.
   - Integrated `idf_spotify.{h,cpp}` (`HAL_HAS_SPOTIFY=1`, `kSpotifyPrefillMs = 300`, `kSpotifyLowWaterMs = 60`), `AudioSource::Spotify = 6`, and `ArbState::Spotify` (`AudioArbitrator`).
   - Added browser tab `<title>` / sidebar Friendly Name binding (`app.js`), disabled unsupported Classic BT UI/API paths on S3 (`supports_bt: false`), fixed `AudioEngine` O2 EQ stage-outer loop, and pinned `cspot` tasks to Core 0 so Core 1 audio + httpd stay uncontended.
-- **Merged `48k` pre-USB baseline:** [`firmware/S3-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/S3-Autoswitch-DLNA-Airplay-spotify.bin) (`11,665,408` bytes, SHA-256 `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C`).
+- **Merged `48k` pre-USB baseline:** [`firmware/S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin) (`11,665,408` bytes, SHA-256 `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C`).
 
 ---
 

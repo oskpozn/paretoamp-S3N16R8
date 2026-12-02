@@ -35,4 +35,4 @@ Software-EQ Amped topology running on **ESP32-S3-N16R8** with UDA1334A / PCM5100
 
 ## Flashing
 
-See [amped-s3-n16r8-wiring-flashing.md](amped-s3-n16r8-wiring-flashing.md) for `esptool` `0x0` factory flashing (`firmware/S3-USB-Audio-Autoswitch-48k.bin`) and PlatformIO (`upload` + `uploadfs`) commands.
+See [amped-s3-n16r8-wiring-flashing.md](amped-s3-n16r8-wiring-flashing.md) for `esptool` `0x0` factory flashing (`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`) and PlatformIO (`upload` + `uploadfs`) commands.
