@@ -191,13 +191,30 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
 
 void tud_audio_feedback_params_cb(uint8_t func_id, uint8_t alt_itf, audio_feedback_params_t* feedback_param)
 {
-    (void)func_id;
     (void)alt_itf;
-    // Set feedback method to fifo counting
-    feedback_param->method = AUDIO_FEEDBACK_METHOD_FIFO_COUNT;
-    feedback_param->sample_freq = s_uac_device->current_sample_rate;
+    // Disable TinyUSB's FIFO_COUNT loop (our rx_done drains immediately into
+    // StreamBuffer, which otherwise pegs FIFO_COUNT at max +1.7% rate).
+    // Seed nominal 16.16 feedback; idf_usb_audio adjusts it smoothly via
+    // uac_device_set_feedback_ppm() from AudioEngine's I2S ring fill.
+    feedback_param->method = AUDIO_FEEDBACK_METHOD_DISABLED;
+    feedback_param->sample_freq = s_uac_device ? s_uac_device->current_sample_rate : DEFAULT_SAMPLE_RATE;
+    uint32_t nom = (uint32_t)(((uint64_t)feedback_param->sample_freq << 16) / 1000ULL);
+    tud_audio_n_fb_set(func_id, nom);
 
-    ESP_LOGD(TAG, "Feedback method: %d, sample freq: %"PRIu32"", feedback_param->method, feedback_param->sample_freq);
+    ESP_LOGD(TAG, "Feedback method: disabled (app-driven), sample freq: %"PRIu32"", feedback_param->sample_freq);
+}
+
+void uac_device_set_feedback_ppm(int32_t ppm)
+{
+    if (!s_uac_device) {
+        return;
+    }
+    if (ppm > 3000) ppm = 3000;
+    if (ppm < -3000) ppm = -3000;
+    uint64_t rate = (uint64_t)s_uac_device->current_sample_rate;
+    uint64_t adj_rate = (uint64_t)((int64_t)rate * (1000000LL + ppm) / 1000000LL);
+    uint32_t fb = (uint32_t)((adj_rate << 16) / 1000ULL);
+    tud_audio_n_fb_set(0, fb);
 }
 
 // Helper for feature unit get requests
@@ -399,7 +416,6 @@ bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received, uint8_t fu
      */
     if (now - last_time > (int64_t)1000 * CONFIG_UAC_SPK_NEW_PLAY_INTERVAL) {
         new_play = true;
-        tud_audio_n_clear_ep_out_ff(func_id);
     }
     last_time = now;
 

@@ -51,6 +51,11 @@ esp_err_t uac_device_init(uac_device_config_t *config);
  */
 void uac_device_set_identity(const char *product_name, const char *serial_num);
 
+/**
+ * @brief Adjust USB async feedback endpoint frequency by ppm around nominal sample rate.
+ */
+void uac_device_set_feedback_ppm(int32_t ppm);
+
 #ifdef __cplusplus
 }
 #endif

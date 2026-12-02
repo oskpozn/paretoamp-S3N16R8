@@ -73,6 +73,7 @@ std::atomic<bool> s_streaming{false};
 std::atomic<bool> s_streaming_evt_pending{false};
 std::atomic<uint64_t> s_last_pcm_us{0};
 std::atomic<bool> s_pcm_flush{false};
+std::atomic<uint32_t> s_sb_drops{0};
 
 uint32_t s_pos_q16 = 0;
 int16_t s_carry_frame[2] = {0, 0};
@@ -108,7 +109,8 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void* /*ctx*/) {
 
   if (xPortInIsrContext()) {
     BaseType_t hpw = pdFALSE;
-    (void)xStreamBufferSendFromISR(s_pcm_sb, buf, want, &hpw);
+    size_t sent = xStreamBufferSendFromISR(s_pcm_sb, buf, want, &hpw);
+    if (sent < want) s_sb_drops.fetch_add(1, std::memory_order_relaxed);
     if (hpw == pdTRUE) portYIELD_FROM_ISR();
   } else {
     const size_t space = xStreamBufferSpacesAvailable(s_pcm_sb) & ~(size_t)3;
@@ -116,6 +118,7 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void* /*ctx*/) {
     if (n > 0) {
       (void)xStreamBufferSend(s_pcm_sb, buf, n, 0);
     }
+    if (n < want) s_sb_drops.fetch_add(1, std::memory_order_relaxed);
   }
   return ESP_OK;
 }
@@ -163,10 +166,28 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
 
   const size_t fill = s_engine->bufferedFrames();
   const size_t target = ((size_t)geelen::SAMPLE_RATE * s_engine->prefillMs()) / 1000U + 1024U;
-  int32_t err = (int32_t)fill - (int32_t)target;
-  int32_t ppm = (err * 20000) / 8192;
-  if (ppm > 15000) ppm = 15000;
-  if (ppm < -15000) ppm = -15000;
+  const int32_t err = (int32_t)fill - (int32_t)target;
+
+  // Pace USB host clock smoothly via async feedback EP (-2000..+2000 ppm).
+  int32_t fb_ppm = -(err * 1500) / 4096;
+  if (fb_ppm > 2000) fb_ppm = 2000;
+  if (fb_ppm < -2000) fb_ppm = -2000;
+  uac_device_set_feedback_ppm(fb_ppm);
+
+  // Direct 1:1 passthrough when host matches 44.1 kHz and fill is within +-1800 frames (~40ms).
+  // Fall back to gentle software drift correction only if host ignores async feedback.
+  if (kHostRateHz == (uint32_t)geelen::SAMPLE_RATE && err >= -1800 && err <= 1800 && !s_have_carry) {
+    s_pos_q16 = 0;
+    s_step_adj_q16 = (1u << 16);
+    s_engine->feedPCM(data, in_frames * 4);
+    return;
+  }
+
+  int32_t ppm = (kHostRateHz == (uint32_t)geelen::SAMPLE_RATE)
+                    ? ((err * 2000) / 8192)
+                    : ((err * 20000) / 8192);
+  if (ppm > 5000) ppm = 5000;
+  if (ppm < -5000) ppm = -5000;
   s_step_adj_q16 = (uint32_t)((1 << 16) + (int32_t)((int64_t)ppm * (1 << 16) / 1000000LL));
 
   size_t w_frames = 0;
@@ -257,6 +278,10 @@ void pumpTask(void* /*arg*/) {
 
     const size_t n = xStreamBufferReceive(s_pcm_sb, s_pump_rx + prefix, sizeof(s_pump_rx) - prefix,
                                           pdMS_TO_TICKS(20));
+    const uint32_t drops = s_sb_drops.exchange(0, std::memory_order_relaxed);
+    if (drops > 0) {
+      ESP_LOGW(TAG, "pcm StreamBuffer overflow drops=%lu", (unsigned long)drops);
+    }
     const size_t total = prefix + n;
     const size_t aligned = total & ~(size_t)3;
     if (aligned >= 4) {
