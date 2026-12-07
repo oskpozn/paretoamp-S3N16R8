@@ -4,6 +4,16 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ---
 
+## `v0.2.5` — ESP32-S3-N16R8 (`S3N16R8`): Spotify Connect iOS/Windows Fixes & `4 s` Grace
+
+> **Newest / default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `07C0C3981561E6DA9C058853354E7530FD88EE59AC2F40DBC14855CA289DC4F3`)
+
+- **Spotify Connect (`cspot`) iOS/Windows/Android `login5` Fix:** Updated `LoginBlob::buildZeroconfInfo()` (`/?action=getInfo`) to advertise `"clientID": "65b708073fc0480ea92a077233ca87bd"`, `"scope": "streaming"`, `"version": "2.9.0"`, `"resolverVersion": "1"`, `"deviceType": "Speaker"`, `"supported_capabilities": 1`, `"aliases": []`, and `"supported_drm_media_formats": []`, plus per-parameter URL decoding in `Shim.cpp`, `deviceId`/`APWelcome` credential syncing in `Session.cpp`, username clamping in `AuthChallenges.cpp`, and `30 s`/`5 s` `login5` retry cooldown in `AccessKeyFetcher`.
+- **First-Connection Handover & Concurrency Fixes:** Filtered self/stale `Spirc Notify` frames (`became_active_at < inner.became_active_at`) and moved `trackPlayer->resetState()` before `updateTracks()` on `Load` in `SpircHandler.cpp`; unblocked `waitingTrack->loadedSemaphore` on `resetState()`/`stop()` in `TrackPlayer`; fixed `QueuedTrack::expire()` + `processSemaphore` wakeup in `TrackQueue.cpp`; and guarded `MercurySession` callbacks with `callbacksMutex`.
+- **Audio Arbitrator Grace Return:** Shortened `kGraceDurationUs` from `8 s` to **`4 s`** (`4000000ULL`) in `idf_audio_arbitrator.cpp`.
+
+---
+
 ## `v0.2.4` — `S3N16R8` Firmware Release, Docs Consolidation & Mobile Redirect Refinement
 
 > **Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF`)
