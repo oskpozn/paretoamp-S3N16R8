@@ -210,7 +210,7 @@ export default function Logs({ api, toast }) {
         </div>
       </div>
       <div style="margin-top: var(--sp-2); color: var(--fg-2); font-size: 12px;">
-        Board LEDs: <strong>Red</strong> = status/power · <strong>Green</strong> = heartbeat (blinks every 1 s when <code>[Audio] 1s log</code> is enabled; keep OFF to turn off the heartbeat LED and save UART overhead) · <strong>Blue</strong> = flashing.
+        Turning <code>[Audio] 1s log</code> on activates the green heartbeat LED while logging.
       </div>
     </div>
 

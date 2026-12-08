@@ -126,7 +126,7 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 
 Default `16 MB` factory binary (`bootloader` + `partitions_s3_16mb.csv` + `ota_data` + `app` + `3 MB` SPIFFS Web UI & 8 voice prompts):
 
-- **Newest / Default (`feat/usb-low-latency` test build, `48 kHz` UAC2, `~22–26 ms` USB low-latency + `[Audio]` log UI toggle + Spotify Connect iOS/Windows fixes + `4 s` grace + `±3%` encoder step):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `A4BE6F0BB68F5624F137431017941E71A3FD77DC29DBC53812CD00DCDA568C47`)
+- **Newest / Default (`feat/usb-low-latency` test build, `48 kHz` UAC2, `~22–26 ms` USB low-latency + `[Audio]` log UI toggle + Spotify Connect iOS/Windows fixes + `4 s` grace + `±3%` encoder step):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `EC224934EE9A03F39B53AD9D35DCFA55D027FCC433125D50492D4E255985FC95`)
 - All variants & checksums: [`firmware/README.md`](firmware/README.md) · [`firmware/SHA256SUMS.txt`](firmware/SHA256SUMS.txt)
 
 ```sh
