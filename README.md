@@ -11,7 +11,7 @@ Built on [geelenaudio/paretoamp](https://github.com/geelenaudio/paretoamp), tail
 > **Newest release (`feat/usb-low-latency` branch build, testing):** **`v0.2.5 — ESP32-S3-N16R8 (S3N16R8)`** ([`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin)) — cuts USB audio latency to **`~22–26 ms`** (`4 × 128` DMA, `22/5 ms` prefill, `SPK_INTERVAL_MS=6`), adds a UI-switchable **`[Audio] 1s log`** toggle on `/logs`, fixes Spotify Connect (`cspot`) authentication & first-connect handover on **iOS, Windows, and Android**, reduces Auto-Switch return grace to **`4 s`**, and sets rotary encoder step to **`±3%`** per detent.
 
 - **Low-Latency (`~22–26 ms`) `48 kHz` UAC2 USB Soundcard *(Fresh-Flash Default)*:** Stereo speaker-only TinyUSB UAC2 gadget on native USB OTG (`GPIO 19/20`, `.bcdDevice = 0x0102`, custom **Friendly Name** USB descriptors) with `48 kHz → 44.1 kHz` Q16.16 resampling, async feedback (`kUsbTargetFrames = 440`, `CONFIG_UAC_SPK_INTERVAL_MS=6`, `192 B` `StreamBuffer` trigger), `4 × 128` I2S DMA (`~11.6 ms`), `22/5 ms` prefill/low-water, and O(1) idle-counter CPU sampling (`gaps=0`).
-- **UI-Switchable `[Audio] 1s log` Telemetry:** Periodic `[Audio] buf=... dma_wait=...` console/SSE heartbeat is **off by default** to avoid UART0 lock contention on tight low-latency buffers and can be toggled live on the Web UI **Logs** page (`POST /api/audio-stats-log`, persisted in NVS).
+- **UI-Switchable `[Audio] 1s log` & Board LEDs:** Periodic `[Audio] buf=... dma_wait=...` UART/SSE heartbeat is **off by default** to avoid UART0 lock contention and turn off the board's 1 Hz **green heartbeat** LED (`Red` = status/power, `Green` = UART heartbeat, `Blue` = flashing); toggle live on the Web UI **Logs** page (`POST /api/audio-stats-log`, NVS-persisted). Unused WS2812 support is disabled (`HAL_HAS_WS2812=0`), removing the **Status LED** card from **Overview**.
 - **Spotify Connect (`cspot`, iOS / Windows / Android) & AirPlay 1 (RAOP):** Ported from [sle118/squeezelite-esp32](https://github.com/sle118/squeezelite-esp32) (`_raop._tcp:5000` and `_spotify-connect._tcp` via `/spotify_info`), updated with `librespot`-compatible Zeroconf `getInfo` (`clientID`, `scope`, `2.9.0`, `resolverVersion: "1"`, `Speaker`, `supported_capabilities`), `login5` auth backoff & `APWelcome` credential sync, `Spirc` stale-`Notify` handover & `Load` ordering fixes, and mutex-guarded Mercury callbacks — running alongside **DLNA/UPnP** (`SSDP:1900`) and **Snapcast** (`:1704`).
 - **Dual-Mode In-Place `AudioArbitrator` (`USB + Auto-Switch` or `Snapcast + Auto-Switch`):** Preempts smoothly without rebooting and returns after a **4-second grace timer** (or ~3 s Snapclient silence in USB mode).
 - **One-Step Wi-Fi Onboarding & Captive Portal (`Geelen-Audio`):** Pre-validates credentials without dropping the AP, configures **Hostname**, **Slave friendly name to hostname**, **Friendly name**, **Snapserver**, and **USB Auto-Switch** before reboot, supports Windows (`DHCP Option 114`, `msftconnecttest.com/redirect` → `302 /setup`, `AAAA`/`HTTPS` DNS NODATA), and redirects after `8 s` (`http://<hostname>.local/` on Windows, probed `http://<ip>/` + **Copy address** button on mobile).
@@ -30,7 +30,6 @@ flowchart LR
         CSPOT["cspot Player + Mercury<br/>(Spotify Connect ZeroConf)"]
         DLNA_SSDP["dlna-ssdp (8 KiB)<br/>(SSDP:1900 + SOAP)"]
         WIFI["Wi-Fi + LwIP TCP/IP + Captive DNS / Option 114"]
-        LED["WS2812 Animator (GPIO9)"]
     end
 
     subgraph CORE1["Core 1 (Low-Jitter Audio Path & Control Plane)"]
@@ -113,8 +112,9 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 | I2S `WSEL` (`WS` / `LRCK`) | **`GPIO4`** | `HAL_PIN_I2S_WS` |
 | I2S `DIN` (`DATA`) | **`GPIO5`** | `HAL_PIN_I2S_DATA` |
 | Amp Enable *(external Class-D only)* | **`GPIO7`** | Leave disconnected on UDA1334A breakouts |
-| WS2812B LED *(optional)* | **`GPIO9`** | `HAL_PIN_WS2812` |
 | EC11 `CLK` (`A`) / `DT` (`B`) / `SW` | **`GPIO12`** / **`GPIO13`** / **`GPIO14`** | Power breakouts from **`3.3V`** (never `5V`); internal pull-ups enabled |
+
+- **Onboard LEDs:** **Red** = status/power · **Green** = UART heartbeat (blinks when `[Audio] 1s log` is enabled) · **Blue** = flashing (`HAL_HAS_WS2812=0`, no WS2812 RGB LED fitted).
 
 - **Reserved GPIOs:** `GPIO 35, 36, 37` (Octal PSRAM) · `GPIO 19, 20` (USB OTG Audio) · `GPIO 0, 3, 45, 46` (strapping) · `GPIO 43, 44` (CH343 UART0).
 
@@ -126,7 +126,7 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 
 Default `16 MB` factory binary (`bootloader` + `partitions_s3_16mb.csv` + `ota_data` + `app` + `3 MB` SPIFFS Web UI & 8 voice prompts):
 
-- **Newest / Default (`feat/usb-low-latency` test build, `48 kHz` UAC2, `~22–26 ms` USB low-latency + `[Audio]` log UI toggle + Spotify Connect iOS/Windows fixes + `4 s` grace + `±3%` encoder step):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `98115B60F9F1A7CF405531C675B81429E221F2DD9772B593003AE1B0DFD6A978`)
+- **Newest / Default (`feat/usb-low-latency` test build, `48 kHz` UAC2, `~22–26 ms` USB low-latency + `[Audio]` log UI toggle + Spotify Connect iOS/Windows fixes + `4 s` grace + `±3%` encoder step):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `A4BE6F0BB68F5624F137431017941E71A3FD77DC29DBC53812CD00DCDA568C47`)
 - All variants & checksums: [`firmware/README.md`](firmware/README.md) · [`firmware/SHA256SUMS.txt`](firmware/SHA256SUMS.txt)
 
 ```sh

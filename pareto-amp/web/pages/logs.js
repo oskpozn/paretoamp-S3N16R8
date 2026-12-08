@@ -209,6 +209,9 @@ export default function Logs({ api, toast }) {
           <button class="btn" onClick=${clear}>Clear</button>
         </div>
       </div>
+      <div style="margin-top: var(--sp-2); color: var(--fg-2); font-size: 12px;">
+        Board LEDs: <strong>Red</strong> = status/power · <strong>Green</strong> = heartbeat (blinks every 1 s when <code>[Audio] 1s log</code> is enabled; keep OFF to turn off the heartbeat LED and save UART overhead) · <strong>Blue</strong> = flashing.
+      </div>
     </div>
 
     <div class="logs" ref=${listRef}>

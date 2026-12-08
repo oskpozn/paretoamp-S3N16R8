@@ -6,14 +6,16 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `feat/usb-low-latency` (Pending Merge to `main`) — Low-Latency USB (`~22–26 ms`) & UI `[Audio]` Log Toggle
 
-> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `98115B60F9F1A7CF405531C675B81429E221F2DD9772B593003AE1B0DFD6A978`)
+> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `A4BE6F0BB68F5624F137431017941E71A3FD77DC29DBC53812CD00DCDA568C47`)
 
 - **Safe Low-Latency USB Profile (`idf_main.cpp`, `idf_usb_audio.cpp`, `idf_audio_arbitrator.cpp`, `sdkconfig.usb_audio` / `sdkconfig.amped-esp32s3-idf`):**
   - Reduced USB-mode I2S TX DMA from `8 × 128` (`~23.2 ms`) to **`4 × 128`** frames (`512` frames = `~11.6 ms`).
   - Reduced USB `AudioEngine` prefill/low-water from `50/10 ms` to **`22/5 ms`**, steady-state async feedback setpoint `kUsbTargetFrames` from `900` to **`440`** (`~10 ms`), `StreamBuffer` trigger from `384 B` (`2 ms`) to **`192 B` (`1 ms`)**, and `CONFIG_UAC_SPK_INTERVAL_MS` from `20`/`10` to **`6`** (`3 ms` initial prime).
   - Verified on `COM8`: live USB audio settled at `buf=557..595` frames (`~12.6–13.5 ms` ring + `11.6 ms` DMA ≈ **`~25–26 ms`** total device latency), `underruns=0` during streaming, `overflows=0`, `i2s_err=0`, `dma_wait=88–89%`.
-- **Switchable `[Audio] 1s log` Telemetry (`audio_engine.*`, `idf_config_manager.*`, `idf_api.cpp`, `web/api.js`, `web/pages/logs.js`):**
+- **Switchable `[Audio] 1s log` & S3 LED Cleanup (`audio_engine.*`, `idf_config_manager.*`, `idf_api.cpp`, `web/api.js`, `web/pages/logs.js`, `src/hal/boards/amped_s3.h`):**
   - Added NVS-persisted `audio_stats_log` (`audio_log` key, **default `false`**) controlling the 1-second `[Audio] buf=... underruns=... overflows=... i2s_err=... dma_wait=...` heartbeat in `AudioEngine::process()`, keeping real-time `audio_task` free of periodic UART0 locking unless enabled live via the **`[Audio] 1s log`** switch on the Web UI **Logs** page or `POST /api/audio-stats-log`.
+  - Documented the board LEDs directly in the **Logs** UI (**Red** = status/power, **Green** = UART heartbeat toggled every 1 s by `[Audio] 1s log`, **Blue** = flashing).
+  - Disabled unused `HAL_HAS_WS2812` (`0`) in `src/hal/boards/amped_s3.h` because the board has no WS2812 RGB LED (`led.present=false`, hiding the non-functional **Status LED** card on **Overview** and saving flash/RMT resources).
 
 ---
 

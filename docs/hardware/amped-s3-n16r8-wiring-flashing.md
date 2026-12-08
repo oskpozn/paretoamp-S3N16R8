@@ -19,8 +19,9 @@ See [amped-s3.md](amped-s3.md) for the short hardware profile and [Hardware vari
 | I2S `WS` / `WSEL` / `LRCK` | **`GPIO4`** | `HAL_PIN_I2S_WS` |
 | I2S `DATA` / `DIN` | **`GPIO5`** | `HAL_PIN_I2S_DATA` |
 | Amp Enable *(external amp only)* | **`GPIO7`** | `HAL_PIN_AMP_EN` (active HIGH) |
-| WS2812B Status LED *(optional)* | **`GPIO9`** | `HAL_PIN_WS2812` |
 | DAC `VIN` / `GND` | **`5V`** / **`GND`** | Common ground with ESP32-S3 |
+
+- **Onboard LEDs:** **Red** = status/power · **Green** = UART heartbeat (toggled by `[Audio] 1s log` in Web UI **Logs**) · **Blue** = flashing (`HAL_HAS_WS2812=0`, no WS2812 RGB LED).
 
 ### EC11 Rotary Encoder (`HAL_HAS_ENCODER = 1`, Internal Pull-Ups Enabled)
 

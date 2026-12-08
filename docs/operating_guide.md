@@ -47,7 +47,7 @@ On **ESP32-S3-N16R8**, the default fresh-flash workflow is **USB + Auto-Switch**
 - Switching `AudioSource` in Web UI **Mode** persists NVS and **reboots** (`~4.5 s` onto Wi-Fi).
 - Toggling **Auto-Switch** in **Network** mode applies live without rebooting; toggling **USB Auto-Switch** in **USB** mode reboots cleanly to adjust DMA latency (`4×128` vs `16×512`) and start/stop background network receivers.
 - **EC11 Rotary Encoder:** rotate adjusts master volume (`±3%` per step); short press toggles mute.
-- **Logs Page (`[Audio] 1s log`):** periodic 1-second `[Audio] buf=... dma_wait=...` console/SSE stats are **off by default** and can be toggled live in the **Logs** toolbar (`POST /api/audio-stats-log`).
+- **Logs Page (`[Audio] 1s log` & Board LEDs):** periodic 1-second `[Audio] buf=... dma_wait=...` console/SSE stats are **off by default** and can be toggled live in the **Logs** toolbar (`POST /api/audio-stats-log`). On ESP32-S3-N16R8, **Red** = status/power LED, **Green** = UART heartbeat LED (blinks every 1 s when `[Audio] 1s log` is ON; turns off when OFF), and **Blue** = flashing LED (`HAL_HAS_WS2812=0`).
 
 See [audio_modes.md](audio_modes.md) for the full breakdown.
 

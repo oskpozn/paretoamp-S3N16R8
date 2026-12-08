@@ -21,9 +21,10 @@ Software-EQ Amped topology running on **ESP32-S3-N16R8** with UDA1334A / PCM5100
 - **GPIO 7** (`HAL_PIN_AMP_EN`) drives an optional external Class-D amp enable (leave disconnected on UDA1334A breakouts with active-HIGH `MUTE`).
 - **EC11 Encoder (`HAL_HAS_ENCODER = 1`):** `A = GPIO 12`, `B = GPIO 13`, `SW = GPIO 14` (`GPIO_PULLUP_ENABLE` enabled, internal DRAM task stack).
 
-## WS2812B (optional)
+## Onboard LEDs & WS2812B
 
-- **GPIO 9** (`HAL_WS2812_COUNT` default 1, `HAL_WS2812_MAX_DUTY` default 50).
+- **WS2812B:** disabled (`HAL_HAS_WS2812=0`; no RGB LED fitted, **Overview** Status LED card hidden).
+- **Board LEDs:** **Red** = status/power · **Green** = UART heartbeat (blinks 1 Hz when `[Audio] 1s log` is enabled in **Logs**) · **Blue** = flashing.
 
 ## EQ backend
 
@@ -31,7 +32,7 @@ Software-EQ Amped topology running on **ESP32-S3-N16R8** with UDA1334A / PCM5100
 
 ## USB audio
 
-- GPIO 19/20 (`HAL_HAS_USB_AUDIO=1`). **USB audio** (`48 kHz` 16-bit stereo UAC2 → `44.1 kHz` I2S, `~43 ms`) is the fresh-flash default source on S3 with **USB Auto-Switch** pre-enabled during Wi-Fi onboarding.
+- GPIO 19/20 (`HAL_HAS_USB_AUDIO=1`). **USB audio** (`48 kHz` 16-bit stereo UAC2 → `44.1 kHz` I2S, `~22–26 ms` on `feat/usb-low-latency`) is the fresh-flash default source on S3 with **USB Auto-Switch** pre-enabled during Wi-Fi onboarding.
 
 ## Flashing
 
