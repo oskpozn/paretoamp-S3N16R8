@@ -15,9 +15,9 @@
 
 ## USB audio (S3 default mode) & USB + Auto-Switch
 
-On **Amped-ESP32-S3-N16R8**, **USB audio** is the fresh-flash default mode. Plugging the native USB OTG port (`GPIO 19/20`) into a computer enumerates a **48 kHz 16-bit stereo UAC2 speaker** named after the device's **Friendly name** (microphone disabled, `~43 ms` end-to-end latency).
+On **Amped-ESP32-S3-N16R8**, **USB audio** is the fresh-flash default mode. Plugging the native USB OTG port (`GPIO 19/20`) into a computer enumerates a **48 kHz 16-bit stereo UAC2 speaker** named after the device's **Friendly name** (microphone disabled, `~22–26 ms` end-to-end device latency).
 
-- **USB + Auto-Switch ON** *(pre-enabled during Wi-Fi onboarding)*: keeps USB active by default while Snapclient, AirPlay 1, Spotify Connect, and DLNA preempt/mute USB automatically and return via an 8 s grace timer.
+- **USB + Auto-Switch ON** *(pre-enabled during Wi-Fi onboarding)*: keeps USB active by default while Snapclient, AirPlay 1, Spotify Connect, and DLNA preempt/mute USB automatically and return via a 4 s grace timer.
 - **USB + Auto-Switch OFF:** standalone PC USB soundcard (network receivers stay idle).
 
 *(Note: Classic Bluetooth A2DP is disabled on S3 in this build; WROVER boards maintain Classic Bluetooth A2DP in [oskpozn/paretoamp-wrover-4mb](https://github.com/oskpozn/paretoamp-wrover-4mb).)*

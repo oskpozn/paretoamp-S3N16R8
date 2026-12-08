@@ -684,7 +684,6 @@ bool AudioEngine::process() {
 
   unsigned long now = nowMs();
   if (now - last_stats_ms_ >= 1000) {
-    size_t fill2 = ringFillSamples() / 2;
     const uint64_t blocked_now = i2s_blocked_us_total_;
     const uint64_t blocked_delta = blocked_now - last_stats_blocked_us_;
     const unsigned long elapsed_ms = now - last_stats_ms_;
@@ -694,13 +693,16 @@ bool AudioEngine::process() {
     // mean the task is *not* busy-spinning between chunks. Math: blocked_us/(elapsed_ms*10).
     // Amped software 10-band PEQ often reports ~12–20% — that is compute-bound,
     // not healthy slack. Do not add a second software curve (docs/eq.md).
-    const unsigned blocked_pct =
-      elapsed_ms > 0 ? (unsigned)(blocked_delta / (10ULL * (uint64_t)elapsed_ms)) : 0;
     last_stats_blocked_us_ = blocked_now;
-    logf("[Audio] buf=%u/%u underruns=%lu overflows=%lu i2s_err=%lu dma_wait=%u%%",
-         (unsigned)fill2, (unsigned)RING_BUF_SAMPLES, (unsigned long)underruns_,
-         (unsigned long)overflows_, (unsigned long)i2s_tx_errors_, blocked_pct);
     last_stats_ms_ = now;
+    if (stats_log_enabled_.load(std::memory_order_relaxed)) {
+      size_t fill2 = ringFillSamples() / 2;
+      const unsigned blocked_pct =
+        elapsed_ms > 0 ? (unsigned)(blocked_delta / (10ULL * (uint64_t)elapsed_ms)) : 0;
+      logf("[Audio] buf=%u/%u underruns=%lu overflows=%lu i2s_err=%lu dma_wait=%u%%",
+           (unsigned)fill2, (unsigned)RING_BUF_SAMPLES, (unsigned long)underruns_,
+           (unsigned long)overflows_, (unsigned long)i2s_tx_errors_, blocked_pct);
+    }
   }
   return true;
 }

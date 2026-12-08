@@ -37,16 +37,17 @@ On **ESP32-S3-N16R8**, the default fresh-flash workflow is **USB + Auto-Switch**
 
 | Mode | Who plays | When to use |
 |---|---|---|
-| **USB audio** *(fresh-flash default)* | PC over USB Audio Class 2.0 (`48 kHz` → `44.1 kHz`, `~43 ms`) | Low-latency desktop/PC soundcard; with **USB Auto-Switch** on, Snapcast/AirPlay 1/Spotify/DLNA preempt USB and return automatically |
-| **Snapcast (`Network`)** | A Snapserver on your LAN (`:1704`) | Multi-room sync; with **Auto-Switch** on, AirPlay 1, Spotify Connect, and DLNA hijack in-place with 8 s grace return |
+| **USB audio** *(fresh-flash default)* | PC over USB Audio Class 2.0 (`48 kHz` → `44.1 kHz`, `~22–26 ms`) | Low-latency desktop/PC soundcard; with **USB Auto-Switch** on, Snapcast/AirPlay 1/Spotify/DLNA preempt USB and return automatically |
+| **Snapcast (`Network`)** | A Snapserver on your LAN (`:1704`) | Multi-room sync; with **Auto-Switch** on, AirPlay 1, Spotify Connect, and DLNA hijack in-place with 4 s grace return |
 | **AirPlay 1** | Apple AirPlay / `raop` (`_raop._tcp:5000`) | Standalone RAOP receiver |
 | **Spotify Connect** | Spotify app (`_spotify-connect._tcp` / `cspot`) | Standalone Spotify Connect speaker |
 | **DLNA** | Any UPnP controller (`SSDP:1900`) | Standalone DLNA renderer |
 | **Test tone** | On-device generator | Diagnostic / speaker check (sine / square / pink / log sweep) |
 
 - Switching `AudioSource` in Web UI **Mode** persists NVS and **reboots** (`~4.5 s` onto Wi-Fi).
-- Toggling **Auto-Switch** in **Network** mode applies live without rebooting; toggling **USB Auto-Switch** in **USB** mode reboots cleanly to adjust DMA latency (`8×128` vs `16×512`) and start/stop background network receivers.
-- **EC11 Rotary Encoder:** rotate adjusts master volume (`±1%` per step); short press toggles mute.
+- Toggling **Auto-Switch** in **Network** mode applies live without rebooting; toggling **USB Auto-Switch** in **USB** mode reboots cleanly to adjust DMA latency (`4×128` vs `16×512`) and start/stop background network receivers.
+- **EC11 Rotary Encoder:** rotate adjusts master volume (`±3%` per step); short press toggles mute.
+- **Logs Page (`[Audio] 1s log`):** periodic 1-second `[Audio] buf=... dma_wait=...` console/SSE stats are **off by default** and can be toggled live in the **Logs** toolbar (`POST /api/audio-stats-log`).
 
 See [audio_modes.md](audio_modes.md) for the full breakdown.
 

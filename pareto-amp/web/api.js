@@ -60,6 +60,7 @@ export const api = {
         device_name: "Pareto Amp",
         firmware: "dev",
         voice_feedback: true,
+        audio_stats_log: false,
         _legacy: true,
       };
     }
@@ -144,6 +145,10 @@ export const api = {
 
   async setVoiceFeedback(enabled) {
     return await j("POST", "/api/voice-feedback", { enabled: !!enabled });
+  },
+
+  async setAudioStatsLog(enabled) {
+    return await j("POST", "/api/audio-stats-log", { enabled: !!enabled });
   },
 
   async setDeviceName(name) {

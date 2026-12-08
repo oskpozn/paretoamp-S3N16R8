@@ -73,6 +73,7 @@ extern void scheduleRestart(unsigned delay_ms);
 extern "C" void on_volume_changed()   __attribute__((weak));
 extern "C" void on_channels_changed() __attribute__((weak));
 extern "C" void on_led_changed()      __attribute__((weak));
+extern "C" void on_audio_stats_log_changed() __attribute__((weak));
 // Reports the peak gain (dB) of the currently-enabled EQ cascade(s),
 // computed by sweeping the engine's biquad responses. Returns 0 if the
 // hook is absent so the UI still has a usable number.
@@ -435,6 +436,7 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddStringToObject(root, "active_owner",
                           arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
   cJSON_AddBoolToObject(root, "voice_feedback", cfg->getVoiceFeedbackEnabled());
+  cJSON_AddBoolToObject(root, "audio_stats_log", cfg->getAudioStatsLogEnabled());
 
   // Monotonic version, useful as an ETag analogue and so SPA clients can
   // detect dropped frames in the SSE stream.
@@ -1100,6 +1102,25 @@ static esp_err_t handle_post_voice_feedback(httpd_req_t* req) {
 
   cJSON* rj = cJSON_CreateObject();
   cJSON_AddBoolToObject(rj, "enabled", cfg->getVoiceFeedbackEnabled());
+  return send_json(req, rj);
+}
+
+// ---- /api/audio-stats-log ------------------------------------------------
+
+static esp_err_t handle_post_audio_stats_log(httpd_req_t* req) {
+  auto* cfg = (ConfigManager*)req->user_ctx;
+  if (!cfg) return send_err_json(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no cfg");
+
+  cJSON* body = parse_body(req);
+  if (!body) return ESP_FAIL;
+
+  bool enabled = jbool(body, "enabled", cfg->getAudioStatsLogEnabled());
+  cfg->setAudioStatsLogEnabled(enabled);
+  cJSON_Delete(body);
+  if (&on_audio_stats_log_changed) on_audio_stats_log_changed();
+
+  cJSON* rj = cJSON_CreateObject();
+  cJSON_AddBoolToObject(rj, "enabled", cfg->getAudioStatsLogEnabled());
   return send_json(req, rj);
 }
 
@@ -2220,6 +2241,7 @@ void registerApiHandlers(void* server_handle, ConfigManager* cfg) {
   reg("/api/dlna",               HTTP_POST,   handle_post_dlna);
   reg("/api/autoswitch",         HTTP_POST,   handle_post_autoswitch);
   reg("/api/voice-feedback",     HTTP_POST,   handle_post_voice_feedback);
+  reg("/api/audio-stats-log",    HTTP_POST,   handle_post_audio_stats_log);
   reg("/api/device-name",        HTTP_POST,   handle_post_device_name);
   reg("/api/identity",           HTTP_GET,    handle_get_identity);
   reg("/api/identity",           HTTP_POST,   handle_post_identity);

@@ -125,6 +125,9 @@ static void apply_channels_from_cfg() {
 extern "C" void on_volume_changed()   { apply_volume_from_cfg(); }
 extern "C" void on_channels_changed() { apply_channels_from_cfg(); }
 extern "C" void on_led_changed()      { geelen_idf::ledTakeoverUser(); }
+extern "C" void on_audio_stats_log_changed() {
+  g_engine.setStatsLogEnabled(g_cfg.getAudioStatsLogEnabled());
+}
 extern "C" void on_encoder_volume_live(uint8_t pct, bool muted) {
   if (geelen_hal::dacHasHwVolume()) {
     g_engine.setVolumeLR(100, 100);
@@ -246,9 +249,9 @@ static bool init_i2s() {
   const bool usb_low_latency =
       (g_cfg.getAudioSource() == geelen_idf::AudioSource::Usb);
   if (usb_low_latency) {
-    // Low-latency USB soundcard DMA (~23.2 ms: 8 * 128 frames @ 44.1 kHz); AudioEngine's PSRAM
+    // Low-latency USB soundcard DMA (~11.6 ms: 4 * 128 frames @ 44.1 kHz); AudioEngine's PSRAM
     // ring still buffers 240-750 ms for AirPlay/Spotify/Snapcast in USB + Auto-Switch.
-    chan_cfg.dma_desc_num = 8;
+    chan_cfg.dma_desc_num = 4;
     chan_cfg.dma_frame_num = 128;
   } else {
     // (~185ms: 16 * 512 frames). If `i2s_channel_write` often returns ESP_ERR_TIMEOUT (263)
@@ -486,6 +489,7 @@ extern "C" void app_main(void) {
     return;
   }
   g_engine.setI2SChannel((void*)g_i2s_tx);
+  g_engine.setStatsLogEnabled(g_cfg.getAudioStatsLogEnabled());
   // Apply the saved audio state to the engine before the amp goes live so
   // the very first buffer played respects the user's persisted settings.
   apply_volume_from_cfg();

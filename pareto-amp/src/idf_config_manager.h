@@ -140,6 +140,7 @@ struct Config {
   bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA/Spotify auto-switch (S3)
   bool usb_auto_switch;      // USB soundcard as main source + Snap/AirPlay/DLNA/Spotify auto-switch (S3)
   bool voice_feedback;  // spoken SPIFFS prompts (mode / Wi‑Fi / BT)
+  bool audio_stats_log; // periodic 1 s [Audio] buf/underrun/dma_wait telemetry log
   WifiPsMode wifi_ps;   // Phase 5: Wi-Fi power-save selector
 };
 
@@ -253,6 +254,9 @@ class ConfigManager {
 
   bool getVoiceFeedbackEnabled() const { return config_.voice_feedback; }
   void setVoiceFeedbackEnabled(bool on);
+
+  bool getAudioStatsLogEnabled() const { return config_.audio_stats_log; }
+  void setAudioStatsLogEnabled(bool on);
 
   // Classic PIN for legacy PIN_REQ (SSP phones often never ask). Four digits.
   bool getBtPin(char* out, size_t max_len) const;

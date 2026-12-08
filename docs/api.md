@@ -121,6 +121,13 @@ not drop bonds.
 Friendly name only (`{ "name": "Kitchen" }`). Applied live to Bluetooth
 GAP, DLNA, and mDNS instance.
 
+### POST /api/audio-stats-log
+
+Enable or disable the periodic 1-second `[Audio] buf=... underruns=... overflows=... i2s_err=... dma_wait=...` diagnostic heartbeat from `AudioEngine::process()`. Persisted in NVS (`audio_log`, default `false`) and reflected on `/api/state` as `audio_stats_log`.
+
+**Body:** `{ "enabled": true|false }`
+**Response:** `{ "enabled": true|false }`
+
 ### POST /api/reset
 
 Reset a scope of persistent config. Body: `{ "scope": "…" }`.

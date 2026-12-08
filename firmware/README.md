@@ -5,7 +5,7 @@ Full merged factory image (bootloader + 16 MB partition table + `ota_0` app + SP
 | File | Size | SHA-256 | Description |
 | --- | --- | --- | --- |
 | `S3N16R8-Autoswitch-DLNA-Airplay-spotify.bin` | `11,665,408` bytes | `AD6DE9E2E290481BECA7366C99B18367317F5DC99F3DC5CBAEA4D9F03DBCC61C` | `v0.2.1.1-s3-spotify`: Snapcast, AirPlay 1, Spotify Connect, DLNA & Auto-Switch |
-| `S3N16R8-USB-Audio-Autoswitch-48k.bin` | `11,665,408` bytes | `443E1FC3C91F82762689A660C571299EEAD0725F55C02F0B13D781BC48CA2130` | `v0.2.5` *(default)*: Stereo USB UAC2 (`48 kHz` → `44.1 kHz`, ~43 ms), Spotify Connect iOS/Windows/Android Zeroconf + `login5` / `Spirc` fixes, `4 s` Auto-Switch grace return, `±3%` encoder volume step, fresh-flash USB default, captive portal & `.local/` / IP redirect |
+| `S3N16R8-USB-Audio-Autoswitch-48k.bin` | `11,665,408` bytes | `98115B60F9F1A7CF405531C675B81429E221F2DD9772B593003AE1B0DFD6A978` | `feat/usb-low-latency` (`v0.2.5` test build): Stereo USB UAC2 (`48 kHz` → `44.1 kHz`, `~22–26 ms` low-latency `4×128` DMA / `22 ms` prefill / `kUsbTargetFrames=440` / `SPK_INTERVAL_MS=6`), UI-switchable `[Audio]` 1 s telemetry log (`default off`), Spotify Connect iOS/Windows/Android fixes, `4 s` grace return, `±3%` encoder step, captive portal |
 | `S3N16R8-USB-Audio-Autoswitch-44k1.bin` | `11,665,408` bytes | `B76032111A7780545293675986C07F5DF57CB2D1E96E0A6E77526AAD7D1ADF2F` | `v0.2.2-s3-usb-autoswitch`: Earlier `44.1 kHz` 1:1 (~43 ms) USB Auto-Switch test build (pre-onboarding update) |
 
 ## Flashing (from `0x0`)

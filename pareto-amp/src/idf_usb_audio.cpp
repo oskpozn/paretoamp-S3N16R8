@@ -165,9 +165,9 @@ void resampleAndFeed(const uint8_t* data, uint32_t len) {
   if (in_frames < 1) return;
 
   const size_t fill = s_engine->bufferedFrames();
-  // Target ~20 ms steady-state ring fill above 23 ms I2S DMA (~43 ms total USB latency)
-  // while keeping 2x margin above the 10 ms (441-frame) low-water threshold.
-  constexpr size_t kUsbTargetFrames = 900;
+  // Target ~10 ms steady-state ring fill above 11.6 ms I2S DMA (~21.6 ms total USB latency)
+  // while keeping 2x margin above the 5 ms (220-frame) low-water threshold.
+  constexpr size_t kUsbTargetFrames = 440;
   const int32_t err = s_engine->isOutputActive()
                           ? ((int32_t)fill - (int32_t)kUsbTargetFrames)
                           : 0;
@@ -321,15 +321,15 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
       ESP_LOGE(TAG, "StreamBuffer storage alloc failed");
       return false;
     }
-    s_pcm_sb = xStreamBufferCreateStatic(kPcmSbBytes, 384, s_pcm_sb_storage, &s_pcm_sb_struct);
+    s_pcm_sb = xStreamBufferCreateStatic(kPcmSbBytes, 192, s_pcm_sb_storage, &s_pcm_sb_struct);
     if (!s_pcm_sb) {
       ESP_LOGE(TAG, "StreamBuffer create failed");
       return false;
     }
   }
 
-  // USB mode uses 8 * 128 = 1024-frame DMA (~23 ms); 50 ms prefill / 10 ms low-water keeps ~43 ms latency.
-  s_engine->setPrefillConfig(50, 10);
+  // USB mode uses 4 * 128 = 512-frame DMA (~11.6 ms); 22 ms prefill / 5 ms low-water keeps ~21.6 ms latency.
+  s_engine->setPrefillConfig(22, 5);
 
   if (xTaskCreatePinnedToCore(pumpTask, "usb_pump", 4096, nullptr, 10, nullptr, 0) != pdPASS) {
     ESP_LOGE(TAG, "usb_pump task create failed");

@@ -98,8 +98,8 @@ static void audio_task(void*) {
 `AudioEngine` owns a PSRAM ring sized for ~2 s of stereo s16 at 44.1 kHz (`88,200` frames):
 
 - **Snapclient / default (`AUDIO_PREFILL_MS = 750`, `AUDIO_LOW_WATER_MS = 150`):** `16 × 512` frame I2S DMA (`~185.8 ms`) absorbs network jitter cleanly.
-- **USB mode (`AudioSource::Usb`, `~43 ms` total latency):** `init_i2s()` selects `8 × 128 = 1,024` frames (`~23.2 ms` DMA queue), and `AudioEngine` uses `kUsbPrefillMs = 50`, `kUsbLowWaterMs = 10`, steady-state `kUsbTargetFrames = 900` (`~20.4 ms` ring), and `AudioEngine::setDmaLatencyMs()` so AirPlay playtime sync remains accurate under USB + Auto-Switch preemption.
-- **AirPlay 1 & Spotify (`AudioArbitrator` live tuning):** `kAirplayPrefillMs = 240` / `kAirplayLowWaterMs = 40` and `kSpotifyPrefillMs = 300` / `kSpotifyLowWaterMs = 60`, with `AudioArbitrator` managing in-place handoffs and returning to Snapclient or USB via an **8-second grace timer** (`EV_ARB_GRACE_EXPIRED`).
+- **USB mode (`AudioSource::Usb`, `~22–26 ms` total latency):** `init_i2s()` selects `4 × 128 = 512` frames (`~11.6 ms` DMA queue), and `AudioEngine` uses `kUsbPrefillMs = 22`, `kUsbLowWaterMs = 5`, steady-state `kUsbTargetFrames = 440` (`~10 ms` ring, `192 B` `StreamBuffer` trigger, `CONFIG_UAC_SPK_INTERVAL_MS=6`), and `AudioEngine::setDmaLatencyMs()` so AirPlay playtime sync remains accurate under USB + Auto-Switch preemption.
+- **AirPlay 1 & Spotify (`AudioArbitrator` live tuning):** `kAirplayPrefillMs = 240` / `kAirplayLowWaterMs = 40` and `kSpotifyPrefillMs = 300` / `kSpotifyLowWaterMs = 60`, with `AudioArbitrator` managing in-place handoffs and returning to Snapclient or USB via a **4-second grace timer** (`EV_ARB_GRACE_EXPIRED`).
 
 `feedPCM` serializes multiple producers (`usb_pump`, `Snapclient`, `airplay`, `cspot`, `dlna-mp3`, `voice`) against each other with `producer_mutex_`, while `audio_task` reads atomics `ring_head_` / `ring_tail_` lock-free (SPSC). EQ + limiter + volume run inside `process()` on the consumer side.
 

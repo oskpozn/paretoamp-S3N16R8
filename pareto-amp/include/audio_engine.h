@@ -84,6 +84,8 @@ class AudioEngine {
   uint32_t prefillMs() const { return prefill_ms_.load(std::memory_order_relaxed); }
   void setDmaLatencyMs(uint32_t ms) { dma_latency_ms_.store(ms, std::memory_order_relaxed); }
   uint32_t dmaLatencyMs() const { return dma_latency_ms_.load(std::memory_order_relaxed); }
+  void setStatsLogEnabled(bool enabled) { stats_log_enabled_.store(enabled, std::memory_order_relaxed); }
+  bool statsLogEnabled() const { return stats_log_enabled_.load(std::memory_order_relaxed); }
 
   bool isRunning() const { return running_; }
   /** True while `process()` is actively draining the ring to I2S — i.e. past
@@ -158,6 +160,7 @@ class AudioEngine {
    *  `producer_mutex_`. Writers still hold the mutex; the atomic just removes
    *  the data race on the unlocked read path. */
   std::atomic<bool> playing_;
+  std::atomic<bool> stats_log_enabled_{false};
   uint32_t underruns_;
   uint32_t overflows_;
   /** Counts only real `i2s_channel_write` errors (`ESP_ERR_*`), not benign DMA backpressure. */

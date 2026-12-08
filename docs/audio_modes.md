@@ -11,8 +11,8 @@ cleanly (see "Why mode changes reboot" below).
 
 | Mode | Enum | API string | Producer / behaviour | Auto-Switch? |
 |---|---|---|---|---|
-| USB *(S3 default)* | `AudioSource::Usb` | `usb` | `usb_pump` prio 12 (`TinyUSB` UAC2 `48 kHz` → `44.1 kHz`, `~43 ms`) | Optional (`usb_auto_sw`): Snap/AP1/Spotify/DLNA preempt USB |
-| Snapcast | `AudioSource::Network` | `snapclient` | `Snapclient::tick` (TCP WireChunk → `feedPCM`, `750/150 ms`) | Yes (`auto_sw`): AP1/Spotify/DLNA preempt with 8 s grace |
+| USB *(S3 default)* | `AudioSource::Usb` | `usb` | `usb_pump` (`TinyUSB` UAC2 `48 kHz` → `44.1 kHz`, `~22–26 ms`) | Optional (`usb_auto_sw`): Snap/AP1/Spotify/DLNA preempt USB |
+| Snapcast | `AudioSource::Network` | `snapclient` | `Snapclient::tick` (TCP WireChunk → `feedPCM`, `750/150 ms`) | Yes (`auto_sw`): AP1/Spotify/DLNA preempt with 4 s grace |
 | AirPlay 1 | `AudioSource::AirPlay` | `airplay` | `airplay` task (RAOP/ALAC `:5000`, `240/40 ms`) | Standalone (or via Auto-Switch) |
 | Spotify Connect | `AudioSource::Spotify` | `spotify` | `cspot` (`_spotify-connect._tcp`, `/spotify_info`, `300/60 ms`) | Standalone (or via Auto-Switch) |
 | DLNA only | `AudioSource::Dlna` | `dlna` | `mp3::Streamer` (`SSDP:1900`, HTTP MP3 → `feedPCM`) | Standalone (or via Auto-Switch) |
@@ -151,7 +151,7 @@ mode clip:
 
 `HAL_HAS_USB_AUDIO` is `1` on Amped-S3 and Louder-S3 (native USB PHY on GPIO 19/20), and `AudioSource::Usb` is the fresh-flash default on S3 (`supports_usb: true`, `usb_auto_switch: true`).
 
-USB enumerates as a **UAC2 stereo speaker** (playback only, microphone disabled `CONFIG_UAC_MIC_CHANNEL_NUM=0`, `48 kHz` 16-bit stereo by default with `.bcdDevice = 0x0102` and custom **Friendly name** + MAC serial string descriptors). `init_i2s()` selects `8 × 128` DMA (`~23.2 ms`) and `AudioEngine` keeps prefill at `50/10 ms` (`kUsbTargetFrames = 900`, `~43 ms` total). When **USB Auto-Switch** (`usb_auto_sw`) is ON, `AudioArbitrator` keeps `Snapclient` connected and `AirPlay 1`, `Spotify Connect`, and `DLNA` armed, muting/preempting USB on demand with an 8 s grace return. Flashing via the native USB port in USB mode uses ROM download (hold BOOT + RESET), while the CH343 UART bridge (`GPIO 43/44`) remains available for logs and uploads.
+USB enumerates as a **UAC2 stereo speaker** (playback only, microphone disabled `CONFIG_UAC_MIC_CHANNEL_NUM=0`, `48 kHz` 16-bit stereo by default with `.bcdDevice = 0x0102` and custom **Friendly name** + MAC serial string descriptors). `init_i2s()` selects `4 × 128` DMA (`~11.6 ms`) and `AudioEngine` keeps prefill at `22/5 ms` (`kUsbTargetFrames = 440`, `CONFIG_UAC_SPK_INTERVAL_MS=6`, `~22–26 ms` total). When **USB Auto-Switch** (`usb_auto_sw`) is ON, `AudioArbitrator` keeps `Snapclient` connected and `AirPlay 1`, `Spotify Connect`, and `DLNA` armed, muting/preempting USB on demand with a 4 s grace return. Flashing via the native USB port in USB mode uses ROM download (hold BOOT + RESET), while the CH343 UART bridge (`GPIO 43/44`) remains available for logs and uploads.
 
 ### Test tone
 
