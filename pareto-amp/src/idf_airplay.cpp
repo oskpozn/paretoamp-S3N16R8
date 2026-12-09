@@ -18,6 +18,7 @@
 #include "idf_led.h"
 #include "idf_mdns.h"
 #include "idf_voice_feedback.h"
+#include "idf_volume.h"
 
 #include "pareto_ap2_api.h"
 
@@ -58,6 +59,7 @@ std::atomic<bool> s_ap2_inited{false};
 std::atomic<bool> s_rtsp_running{false};
 std::atomic<bool> s_session_active{false};
 std::atomic<bool> s_ap_playing{false};
+std::atomic<bool> s_ap_vol_inited{false};
 std::atomic<bool> s_abort_pending{false};
 std::atomic<int> s_source_rate{geelen::SAMPLE_RATE};
 
@@ -108,10 +110,17 @@ static void cb_get_hostname(char* out, size_t len) {
   }
 }
 
-static float cb_get_volume_db() {
-  const uint8_t pct = s_cfg ? s_cfg->getVolume() : 50;
-  if (pct == 0) return -144.0f;
+static float pct_to_ap2_db(uint8_t pct, bool muted) {
+  if (muted || pct == 0) return -144.0f;
   return -30.0f + ((float)pct / 100.0f) * 30.0f;
+}
+
+static float cb_get_volume_db() {
+  if (s_ap_vol_inited.load(std::memory_order_acquire)) {
+    return pct_to_ap2_db(volumeGetProtoPct(VolProto::AirPlay),
+                         volumeGetProtoMuted(VolProto::AirPlay));
+  }
+  return pct_to_ap2_db(volumeResolveInitialPct(VolProto::AirPlay), false);
 }
 
 static uint8_t map_ap2_db_to_pct(float volume_db) {
@@ -125,24 +134,12 @@ static uint8_t map_ap2_db_to_pct(float volume_db) {
 
 static void cb_set_volume_db(float volume_db) {
   if (!s_engine) return;
-  if (arbitrator().isActive() && !arbitrator().canFeed(ArbOwner::AirPlay)) return;
-  if (volume_db <= -30.0f) {
-    s_engine->setMuted(true);
-    if (geelen_hal::dacHasHwVolume()) geelen_hal::dacSetVolume(0);
-    ledShowVolume(0, true);
-    ESP_LOGI(TAG, "AirPlay 2 volume: muted (db=%.2f)", volume_db);
-  } else {
-    const uint8_t pct = map_ap2_db_to_pct(volume_db);
-    s_engine->setMuted(false);
-    if (geelen_hal::dacHasHwVolume()) {
-      s_engine->setVolumeLR(100, 100);
-      geelen_hal::dacSetVolume(pct);
-    } else {
-      s_engine->setVolume(pct);
-    }
-    ledShowVolume(pct, false);
-    ESP_LOGI(TAG, "AirPlay 2 volume: db=%.2f -> %u%%", volume_db, (unsigned)pct);
-  }
+  const bool muted = (volume_db <= -30.0f);
+  const uint8_t pct = muted ? 0 : map_ap2_db_to_pct(volume_db);
+  s_ap_vol_inited.store(true, std::memory_order_release);
+  const bool is_active = (!arbitrator().isActive() || arbitrator().canFeed(ArbOwner::AirPlay));
+  volumeOnProtocolRemote(VolProto::AirPlay, pct, muted, is_active);
+  ESP_LOGI(TAG, "AirPlay volume: db=%.2f -> %u%% (muted=%d)", volume_db, (unsigned)pct, (int)muted);
 }
 
 static void cb_on_activity(bool active) {
@@ -160,6 +157,8 @@ static void cb_on_activity(bool active) {
     }
     s_session_active.store(true, std::memory_order_release);
     s_ap_playing.store(true, std::memory_order_release);
+    const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
+    volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
     if (s_engine && !arbitrator().isActive()) {
       s_engine->setPrefillConfig(airplayPrefillMs(), kAirplayLowWaterMs);
       if (!voiceFeedbackActive()) s_engine->flush();
@@ -169,6 +168,7 @@ static void cb_on_activity(bool active) {
     wake_task();
   } else {
     s_ap_playing.store(false, std::memory_order_release);
+    s_ap_vol_inited.store(false, std::memory_order_release);
     if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
       if (arbitrator().isActive()) {
         arbitrator().releaseOwnership(ArbOwner::AirPlay);
@@ -200,6 +200,11 @@ static void cb_on_playback_event(pareto_ap2_event_t evt, const char* title,
           return;
         }
         s_session_active.store(true, std::memory_order_release);
+        const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
+        volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
+      } else {
+        const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
+        volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
       }
       s_ap_playing.store(true, std::memory_order_release);
       wake_task();
@@ -213,6 +218,7 @@ static void cb_on_playback_event(pareto_ap2_event_t evt, const char* title,
       break;
     case PARETO_AP2_EVT_DISCONNECTED:
       s_ap_playing.store(false, std::memory_order_release);
+      s_ap_vol_inited.store(false, std::memory_order_release);
       if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
         if (arbitrator().isActive()) {
           arbitrator().releaseOwnership(ArbOwner::AirPlay);
@@ -489,6 +495,7 @@ void airplaySetEnabled(bool enabled) {
   if (!enabled) {
     s_ap_playing.store(false, std::memory_order_release);
     s_session_active.store(false, std::memory_order_release);
+    s_ap_vol_inited.store(false, std::memory_order_release);
     s_abort_pending.store(true, std::memory_order_release);
   }
   wake_task();
@@ -497,8 +504,14 @@ void airplaySetEnabled(bool enabled) {
 void airplayStopSession() {
   s_ap_playing.store(false, std::memory_order_release);
   s_session_active.store(false, std::memory_order_release);
+  s_ap_vol_inited.store(false, std::memory_order_release);
   s_abort_pending.store(true, std::memory_order_release);
   wake_task();
+}
+
+void airplaySetRemoteVolumePct(uint8_t pct) {
+  if (pct > 100) pct = 100;
+  pareto_ap2_set_volume_db(pct_to_ap2_db(pct, pct == 0));
 }
 
 }  // namespace geelen_idf
@@ -514,6 +527,7 @@ void airplayStopSession() {
 #include "idf_led.h"
 #include "idf_mdns.h"
 #include "idf_voice_feedback.h"
+#include "idf_volume.h"
 
 #include "raop.h"
 

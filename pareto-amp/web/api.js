@@ -109,6 +109,18 @@ export const api = {
     }
   },
 
+  async setProtocolVolume(protocol, volume, muted) {
+    return await j("POST", "/api/volume/protocol", {
+      protocol,
+      volume: Math.round(volume),
+      muted: !!muted,
+    });
+  },
+
+  async setVolumeSettings(patch) {
+    return await j("POST", "/api/volume/settings", patch);
+  },
+
   async setMode(mode) {
     try {
       return await j("POST", "/api/mode", { mode });

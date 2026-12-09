@@ -4,6 +4,20 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ---
 
+## `feat/airplay2` — Volume Mode (`Software` / `Hardware`), Per-Protocol Sliders, Linear USB Volume & HID Windows Sync
+
+> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `307AEB2B4EDA2A53AB7725286343639752D9896ECF91A7672897DE430E966AA8`)
+
+- **Volume Coordinator & `Software` / `Hardware` Volume Mode (`idf_volume.{h,cpp}`, `audio_engine.{h,cpp}`, `idf_config_manager.{h,cpp}`, `idf_api.cpp`, `web/pages/audio.js`):**
+  - Added selectable **Volume Mode**: **Software** merges Master and active protocol volume into synchronized remote control, whereas **Hardware** keeps Master/DAC as an independent hardware ceiling while each protocol manages its own soft volume (`AudioEngine::setSoftVolume`, `cspot_set_volume`).
+  - Added per-protocol **Initial Volume** selectors (`Inherit Master` or `0–100%`, NVS-persisted for Snapclient, AirPlay, Spotify, and DLNA) plus live protocol volume sliders (`Snapclient`, `AirPlay`, `Spotify`, `DLNA`) and `USB Host` readout in **Audio** UI.
+- **Linear USB-to-Panel Taper & Bidirectional Windows Sync (`components_s3/usb_device_uac/*`, `idf_usb_audio.{h,cpp}`, `idf_encoder.cpp`):**
+  - Lowered UAC2 Feature Unit `bRes` from `256` (`1 dB`) to `32` (`0.125 dB`) over `[-50 dB, 0 dB]` and inverted Windows `AudioSes` perceptual taper (`floor_s = 0.03727594f`, `n = 35.0f`) so Windows and panel percentages match 1:1.
+  - Added a TinyUSB HID Consumer Control interface (`ITF_NUM_HID`, `EPNUM_HID 0x83`, `.bcdDevice = 0x0103`) and a non-blocking `esp_timer` (`usb-hid-vol`) state machine to push ESP rotary encoder / Web UI volume & mute changes back to Windows in `Software` mode.
+  - Aligned EC11 rotary steps to `±2%` (even-aligned) when `USB` is active in `Software` mode to lock 1:1 with Windows HID step granularity, keeping `±3%` on all other protocols/modes.
+
+---
+
 ## `feat/usb-low-latency` (Pending Merge to `main`) — Low-Latency USB (`~22–26 ms`) & UI `[Audio]` Log Toggle
 
 > **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `EC224934EE9A03F39B53AD9D35DCFA55D027FCC433125D50492D4E255985FC95`)

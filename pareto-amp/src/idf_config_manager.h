@@ -81,6 +81,7 @@ enum class AudioSource : uint8_t {
 
 enum class HeadroomMode : uint8_t { Auto = 0, Manual = 1 };
 enum class StereoMode : uint8_t { Stereo = 0, Mono = 1 };
+enum class VolumeMode : uint8_t { Software = 0, Hardware = 1 };
 /** Louder TAS only. Amped is always Ganged (one software cascade; Core 1
  *  budget — do not add a second curve, see docs/eq.md). */
 enum class EqChannelMode : uint8_t { Ganged = 0, Split = 1 };
@@ -108,6 +109,11 @@ struct Config {
   uint8_t vol_l;
   uint8_t vol_r;
   bool muted;
+  VolumeMode volume_mode;
+  int8_t init_vol_snap;      // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_airplay;   // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_spotify;   // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_dlna;      // -1 = inherit master, 0..100 = fixed initial %
   StereoMode stereo_mode;
   bool ch_l_on;
   bool ch_r_on;
@@ -164,6 +170,16 @@ class ConfigManager {
   void setVolume(uint8_t v);
   void setVolumeLR(uint8_t l, uint8_t r);
   void setMuted(bool muted);
+  VolumeMode getVolumeMode() const { return config_.volume_mode; }
+  void setVolumeMode(VolumeMode m);
+  int8_t getInitVolSnap() const { return config_.init_vol_snap; }
+  void setInitVolSnap(int8_t v);
+  int8_t getInitVolAirPlay() const { return config_.init_vol_airplay; }
+  void setInitVolAirPlay(int8_t v);
+  int8_t getInitVolSpotify() const { return config_.init_vol_spotify; }
+  void setInitVolSpotify(int8_t v);
+  int8_t getInitVolDlna() const { return config_.init_vol_dlna; }
+  void setInitVolDlna(int8_t v);
 
   // ---- Channels ---------------------------------------------------------
   StereoMode getStereoMode() const { return config_.stereo_mode; }

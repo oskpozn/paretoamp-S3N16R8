@@ -22,6 +22,7 @@
 #include "idf_state_stream.h"
 #include "idf_dlna.h"
 #include "idf_usb_audio.h"
+#include "idf_volume.h"
 
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -404,6 +405,23 @@ static void fill_volume_object(cJSON* vol, ConfigManager* cfg, bool legacy_scala
   cJSON_AddNumberToObject(vol, "l", l);
   cJSON_AddNumberToObject(vol, "r", r);
   cJSON_AddBoolToObject(vol, "muted", cfg->isMuted());
+  cJSON_AddStringToObject(vol, "mode",
+                          cfg->getVolumeMode() == VolumeMode::Hardware ? "hardware" : "software");
+  cJSON_AddStringToObject(vol, "active_protocol", volProtoName(volumeActiveProto()));
+  cJSON* protos = cJSON_CreateObject();
+  const auto add_p = [&](VolProto p) {
+    cJSON* po = cJSON_CreateObject();
+    cJSON_AddNumberToObject(po, "v", volumeGetProtoPct(p));
+    cJSON_AddBoolToObject(po, "muted", volumeGetProtoMuted(p));
+    cJSON_AddNumberToObject(po, "init", volumeGetProtoInit(p));
+    cJSON_AddItemToObject(protos, volProtoName(p), po);
+  };
+  add_p(VolProto::Snapclient);
+  add_p(VolProto::AirPlay);
+  add_p(VolProto::Spotify);
+  add_p(VolProto::DLNA);
+  add_p(VolProto::Usb);
+  cJSON_AddItemToObject(vol, "protocols", protos);
   if (legacy_scalar) {
     cJSON_AddNumberToObject(vol, "volume", l > r ? l : r);
   }
@@ -783,6 +801,89 @@ static esp_err_t handle_post_volume(httpd_req_t* req) {
   cJSON_AddNumberToObject(rj, "l", cfg->getVolumeL());
   cJSON_AddNumberToObject(rj, "r", cfg->getVolumeR());
   cJSON_AddBoolToObject(rj, "muted", cfg->isMuted());
+  return send_json(req, rj);
+}
+
+static esp_err_t handle_post_volume_protocol(httpd_req_t* req) {
+  auto* cfg = (ConfigManager*)req->user_ctx;
+  if (!cfg) return send_err_json(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no cfg");
+
+  cJSON* body = parse_body(req);
+  if (!body) return ESP_FAIL;
+
+  const char* pname = jstr(body, "protocol", "");
+  VolProto proto = VolProto::Snapclient;
+  if (!volProtoFromName(pname, &proto)) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST, "unknown protocol");
+  }
+  int v = jint(body, "volume", volumeGetProtoPct(proto));
+  if (v < 0) v = 0;
+  if (v > 100) v = 100;
+  bool muted = jbool(body, "muted", volumeGetProtoMuted(proto));
+  cJSON_Delete(body);
+
+  volumeSetProtocolFromUi(proto, (uint8_t)v, muted);
+
+  cJSON* rj = cJSON_CreateObject();
+  cJSON_AddStringToObject(rj, "protocol", volProtoName(proto));
+  cJSON_AddNumberToObject(rj, "v", volumeGetProtoPct(proto));
+  cJSON_AddBoolToObject(rj, "muted", volumeGetProtoMuted(proto));
+  return send_json(req, rj);
+}
+
+static int parse_init_item(cJSON* obj, const char* key, int cur) {
+  cJSON* it = cJSON_GetObjectItemCaseSensitive(obj, key);
+  if (!it) return cur;
+  if (cJSON_IsNull(it)) return -1;
+  if (cJSON_IsNumber(it)) {
+    int v = it->valueint;
+    if (v < 0) return -1;
+    if (v > 100) return 100;
+    return v;
+  }
+  return cur;
+}
+
+static esp_err_t handle_post_volume_settings(httpd_req_t* req) {
+  auto* cfg = (ConfigManager*)req->user_ctx;
+  if (!cfg) return send_err_json(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no cfg");
+
+  cJSON* body = parse_body(req);
+  if (!body) return ESP_FAIL;
+
+  const char* mode_str = jstr(body, "mode", nullptr);
+  if (mode_str) {
+    if (strcmp(mode_str, "hardware") == 0 || strcmp(mode_str, "hard") == 0) {
+      cfg->setVolumeMode(VolumeMode::Hardware);
+    } else if (strcmp(mode_str, "software") == 0 || strcmp(mode_str, "soft") == 0) {
+      cfg->setVolumeMode(VolumeMode::Software);
+    } else {
+      cJSON_Delete(body);
+      return send_err_json(req, HTTPD_400_BAD_REQUEST, "invalid mode");
+    }
+  }
+
+  cJSON* init = cJSON_GetObjectItemCaseSensitive(body, "initial");
+  if (init && cJSON_IsObject(init)) {
+    cfg->setInitVolSnap((int8_t)parse_init_item(init, "snapclient", cfg->getInitVolSnap()));
+    cfg->setInitVolAirPlay((int8_t)parse_init_item(init, "airplay", cfg->getInitVolAirPlay()));
+    cfg->setInitVolSpotify((int8_t)parse_init_item(init, "spotify", cfg->getInitVolSpotify()));
+    cfg->setInitVolDlna((int8_t)parse_init_item(init, "dlna", cfg->getInitVolDlna()));
+  }
+  cJSON_Delete(body);
+
+  volumeOnSettingsChanged();
+
+  cJSON* rj = cJSON_CreateObject();
+  cJSON_AddStringToObject(rj, "mode",
+                          cfg->getVolumeMode() == VolumeMode::Hardware ? "hardware" : "software");
+  cJSON* ini = cJSON_CreateObject();
+  cJSON_AddNumberToObject(ini, "snapclient", cfg->getInitVolSnap());
+  cJSON_AddNumberToObject(ini, "airplay", cfg->getInitVolAirPlay());
+  cJSON_AddNumberToObject(ini, "spotify", cfg->getInitVolSpotify());
+  cJSON_AddNumberToObject(ini, "dlna", cfg->getInitVolDlna());
+  cJSON_AddItemToObject(rj, "initial", ini);
   return send_json(req, rj);
 }
 
@@ -2287,6 +2388,8 @@ void registerApiHandlers(void* server_handle, ConfigManager* cfg) {
   reg("/api/test-tone",          HTTP_POST,   handle_post_test_tone);
   reg("/api/volume",             HTTP_GET,    handle_get_volume);
   reg("/api/volume",             HTTP_POST,   handle_post_volume);
+  reg("/api/volume/protocol",    HTTP_POST,   handle_post_volume_protocol);
+  reg("/api/volume/settings",    HTTP_POST,   handle_post_volume_settings);
   reg("/api/channels",           HTTP_POST,   handle_post_channels);
   reg("/api/led",                HTTP_POST,   handle_post_led);
   reg("/api/mode",               HTTP_POST,   handle_post_mode);

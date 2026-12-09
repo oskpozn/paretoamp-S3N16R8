@@ -47,6 +47,11 @@ static const char* NVS_KEY_LEGACY_SPOTIFY = "spotify_js";
 static const char* NVS_KEY_VOL_L         = "vol_l";
 static const char* NVS_KEY_VOL_R         = "vol_r";
 static const char* NVS_KEY_MUTED         = "muted";
+static const char* NVS_KEY_VOL_MODE      = "vol_mode";
+static const char* NVS_KEY_INIT_SNAP     = "init_snap";
+static const char* NVS_KEY_INIT_AP       = "init_ap";
+static const char* NVS_KEY_INIT_SPOT     = "init_spot";
+static const char* NVS_KEY_INIT_DLNA     = "init_dlna";
 static const char* NVS_KEY_CH_MODE       = "ch_mode";
 static const char* NVS_KEY_CH_L_ON       = "ch_l_on";
 static const char* NVS_KEY_CH_R_ON       = "ch_r_on";
@@ -220,6 +225,11 @@ void ConfigManager::loadDefaults() {
   config_.vol_l = VOLUME_DEFAULT;
   config_.vol_r = VOLUME_DEFAULT;
   config_.muted = false;
+  config_.volume_mode = VolumeMode::Software;
+  config_.init_vol_snap = -1;
+  config_.init_vol_airplay = -1;
+  config_.init_vol_spotify = -1;
+  config_.init_vol_dlna = -1;
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;
@@ -348,6 +358,19 @@ bool ConfigManager::load() {
   if (nvs_get_u8(h, NVS_KEY_VOL_L, &tmp8) == ESP_OK) config_.vol_l = tmp8;
   if (nvs_get_u8(h, NVS_KEY_VOL_R, &tmp8) == ESP_OK) config_.vol_r = tmp8;
   config_.muted = nvsGetBool(h, NVS_KEY_MUTED, false);
+  if (nvs_get_u8(h, NVS_KEY_VOL_MODE, &tmp8) == ESP_OK && tmp8 <= 1u) {
+    config_.volume_mode = (VolumeMode)tmp8;
+  }
+  const auto load_init_vol = [&](const char* key, int8_t& out) {
+    uint8_t raw = 255;
+    if (nvs_get_u8(h, key, &raw) == ESP_OK) {
+      out = (raw <= VOLUME_MAX) ? (int8_t)raw : -1;
+    }
+  };
+  load_init_vol(NVS_KEY_INIT_SNAP, config_.init_vol_snap);
+  load_init_vol(NVS_KEY_INIT_AP, config_.init_vol_airplay);
+  load_init_vol(NVS_KEY_INIT_SPOT, config_.init_vol_spotify);
+  load_init_vol(NVS_KEY_INIT_DLNA, config_.init_vol_dlna);
 
   if (nvs_get_u8(h, NVS_KEY_CH_MODE, &tmp8) == ESP_OK)
     config_.stereo_mode = (tmp8 == 1) ? StereoMode::Mono : StereoMode::Stereo;
@@ -716,6 +739,14 @@ bool ConfigManager::save() {
     nvs_set_u8(h, NVS_KEY_VOL_L, config_.vol_l);
     nvs_set_u8(h, NVS_KEY_VOL_R, config_.vol_r);
     nvs_set_u8(h, NVS_KEY_MUTED, config_.muted ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_VOL_MODE, (uint8_t)config_.volume_mode);
+    const auto enc_init = [](int8_t v) -> uint8_t {
+      return (v >= 0 && v <= (int8_t)VOLUME_MAX) ? (uint8_t)v : 255u;
+    };
+    nvs_set_u8(h, NVS_KEY_INIT_SNAP, enc_init(config_.init_vol_snap));
+    nvs_set_u8(h, NVS_KEY_INIT_AP, enc_init(config_.init_vol_airplay));
+    nvs_set_u8(h, NVS_KEY_INIT_SPOT, enc_init(config_.init_vol_spotify));
+    nvs_set_u8(h, NVS_KEY_INIT_DLNA, enc_init(config_.init_vol_dlna));
     nvs_set_u8(h, NVS_KEY_CH_MODE, config_.stereo_mode == StereoMode::Mono ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_CH_L_ON, config_.ch_l_on ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_CH_R_ON, config_.ch_r_on ? 1 : 0);
@@ -871,6 +902,33 @@ void ConfigManager::setVolumeLR(uint8_t l, uint8_t r) {
 
 void ConfigManager::setMuted(bool m) {
   config_.muted = m;
+  markDirtyAudio();
+}
+
+static int8_t sanitizeInitVol(int8_t v) {
+  if (v < 0) return -1;
+  if (v > (int8_t)VOLUME_MAX) return (int8_t)VOLUME_MAX;
+  return v;
+}
+
+void ConfigManager::setVolumeMode(VolumeMode m) {
+  config_.volume_mode = m;
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolSnap(int8_t v) {
+  config_.init_vol_snap = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolAirPlay(int8_t v) {
+  config_.init_vol_airplay = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolSpotify(int8_t v) {
+  config_.init_vol_spotify = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolDlna(int8_t v) {
+  config_.init_vol_dlna = sanitizeInitVol(v);
   markDirtyAudio();
 }
 
@@ -1342,6 +1400,11 @@ void ConfigManager::resetAudio() {
   config_.vol_l = VOLUME_DEFAULT;
   config_.vol_r = VOLUME_DEFAULT;
   config_.muted = false;
+  config_.volume_mode = VolumeMode::Software;
+  config_.init_vol_snap = -1;
+  config_.init_vol_airplay = -1;
+  config_.init_vol_spotify = -1;
+  config_.init_vol_dlna = -1;
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;

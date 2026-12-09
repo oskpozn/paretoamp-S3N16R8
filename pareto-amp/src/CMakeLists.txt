@@ -32,6 +32,7 @@ idf_component_register(
     "idf_snapclient.cpp"
     "snapcast_protocol.cpp"
     "idf_audio_arbitrator.cpp"
+    "idf_volume.cpp"
     "idf_events.cpp"
     "idf_supervisor.cpp"
     "idf_voice_cache.cpp"
