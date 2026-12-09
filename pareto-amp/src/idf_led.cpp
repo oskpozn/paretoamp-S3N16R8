@@ -34,6 +34,7 @@ std::atomic<Phase> s_phase{Phase::Boot};
 std::atomic<bool> s_wifi_up{false};
 std::atomic<bool> s_a2dp_connected{false};
 std::atomic<bool> s_user_takeover{false};
+std::atomic<bool> s_user_dirty{false};
 std::atomic<int64_t> s_vol_until_us{0};
 std::atomic<uint8_t> s_vol_pct{0};
 std::atomic<bool> s_vol_muted{false};
@@ -128,13 +129,15 @@ void led_task(void*) {
     if (overlay_was) {
       overlay_was = false;
       if (p == Phase::User || s_user_takeover.load(std::memory_order_relaxed)) {
-        enter_user();
+        s_user_dirty.store(true, std::memory_order_relaxed);
       }
     }
 
     if (s_user_takeover.load(std::memory_order_relaxed)) {
-      enter_user();
-      vTaskDelay(pdMS_TO_TICKS(200));
+      if (s_user_dirty.exchange(false, std::memory_order_relaxed) || p != Phase::User) {
+        enter_user();
+      }
+      vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
 
@@ -204,9 +207,13 @@ void ledBegin(ConfigManager* cfg) {
   eventRegister(EV_A2DP_CONNECTED, &on_a2dp_connected, nullptr);
   eventRegister(EV_A2DP_DISCONNECTED, &on_a2dp_disconnected, nullptr);
 
+#if CONFIG_IDF_TARGET_ESP32
   xTaskCreatePinnedToCoreWithCaps(&led_task, "led", 3072, nullptr, 3, nullptr,
                                   0, MALLOC_CAP_SPIRAM);
-  ESP_LOGI(TAG, "animator up (core 0, prio 3, PSRAM stack, count=%u)",
+#else
+  xTaskCreatePinnedToCore(&led_task, "led", 3072, nullptr, 3, nullptr, 0);
+#endif
+  ESP_LOGI(TAG, "animator up (core 0, prio 3, count=%u)",
            (unsigned)geelen_hal::ledPixelCount());
 }
 
@@ -222,6 +229,7 @@ const char* ledPhaseName() {
 
 void ledTakeoverUser() {
   s_user_takeover.store(true, std::memory_order_relaxed);
+  s_user_dirty.store(true, std::memory_order_relaxed);
   enter_user();
 }
 
