@@ -6,7 +6,10 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `feat/airplay2` — Volume Mode (`Software` / `Hardware`), Per-Protocol Sliders, Linear USB Volume & HID Windows Sync
 
-> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `307AEB2B4EDA2A53AB7725286343639752D9896ECF91A7672897DE430E966AA8`)
+> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `FF57FC3320BA421F5127B533040AA331452ADDFE01DEA7F58BFD853235E61901`)
+
+- **Snapclient → Snapserver `Client.SetVolume` Sync (`idf_snapclient.{h,cpp}`, `idf_volume.cpp`, `idf_main.cpp`):**
+  - Web UI and rotary encoder volume changes on Snapclient (active in `Software` mode or via the `Snapclient` protocol slider) debounce (`90 ms`) and push `Client.SetVolume` back to Snapserver over TCP JSON-RPC (`stream_port + 1`, with HTTP `POST :1780/jsonrpc` fallback) on a Core 0 `"snap-vol"` task, using a `500 ms` `ServerSettings` echo guard while keeping USB silence-arbitration intact.
 
 - **Volume Coordinator & `Software` / `Hardware` Volume Mode (`idf_volume.{h,cpp}`, `audio_engine.{h,cpp}`, `idf_config_manager.{h,cpp}`, `idf_api.cpp`, `web/pages/audio.js`):**
   - Added selectable **Volume Mode**: **Software** merges Master and active protocol volume into synchronized remote control, whereas **Hardware** keeps Master/DAC as an independent hardware ceiling while each protocol manages its own soft volume (`AudioEngine::setSoftVolume`, `cspot_set_volume`).

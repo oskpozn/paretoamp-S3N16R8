@@ -623,6 +623,7 @@ extern "C" void app_main(void) {
                "one is saved via POST /api/snapcast (or the Snapcast section of the Web UI).");
     }
     g_snap.setEngine(&g_engine);
+    g_snap.setConfig(&g_cfg);
     g_snap.setSilenceArbitration(def_owner == geelen_idf::ArbOwner::Usb);
 
     xTaskCreatePinnedToCore(
