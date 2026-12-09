@@ -346,6 +346,7 @@ void Snapclient::disconnect() {
 }
 
 void Snapclient::requestDisconnect() {
+  connected_.store(false, std::memory_order_release);
   const int fd = sock_.load(std::memory_order_acquire);
   if (fd >= 0) {
     shutdown(fd, SHUT_RDWR);

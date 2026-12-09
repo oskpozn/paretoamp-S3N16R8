@@ -6,11 +6,13 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `feat/airplay2` — Volume Mode (`Software` / `Hardware`), Per-Protocol Sliders, Linear USB Volume & HID Windows Sync
 
-> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `F5CFB0D53C8C0D090867888301E5E2A0A64CA8167981FDF5C06F49E0C2B724C8`)
+> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `402DF4B79B37A065D532BE26D92616CAE8ADABBB547E6C7106386A81E782446B`)
 
 - **Onboard WS2812 RGB Status LED Restored (`hal/boards/amped_s3.h`, `idf_led.cpp`):**
   - Re-enabled `HAL_HAS_WS2812=1` with `HAL_PIN_WS2812=GPIO_NUM_48` (matching ESP32-S3-N16R8 boards with onboard RGB LED), restoring the **Status LED** color & brightness card on **Overview** (`POST /api/led`).
-  - Kept the `led` task stack in internal DRAM on S3 and replaced the 200 ms continuous RMT refresh loop in `Phase::User` with dirty-triggered updates (`s_user_dirty`).
+  - Kept the `led` task stack in internal DRAM on S3, replaced the 200 ms continuous RMT refresh loop in `Phase::User` with dirty-triggered updates (`s_user_dirty`), and skipped `ledShowVolume()`'s white volume bar when `ledPixelCount() <= 1` so Master / Snapclient / Snapserver volume changes no longer overwrite the single onboard RGB LED.
+- **Snapclient Live Reconnect & Status (`idf_main.cpp`, `idf_api.cpp`, `idf_snapclient.cpp`):**
+  - Added `extern "C"` linkage on `on_snapcast_config_changed()` + `g_snap_cfg_dirty`, fixed `handle_post_snapcast()` host buffer UAF + NVS `cfg->save()`, and added `snapcast.connected` to `/api/state`.
 
 - **Snapclient → Snapserver `Client.SetVolume` Sync (`idf_snapclient.{h,cpp}`, `idf_volume.cpp`, `idf_main.cpp`):**
   - Web UI and rotary encoder volume changes on Snapclient (active in `Software` mode or via the `Snapclient` protocol slider) debounce (`90 ms`) and push `Client.SetVolume` back to Snapserver over TCP JSON-RPC (`stream_port + 1`, with HTTP `POST :1780/jsonrpc` fallback) on a Core 0 `"snap-vol"` task, using a `500 ms` `ServerSettings` echo guard while keeping USB silence-arbitration intact.

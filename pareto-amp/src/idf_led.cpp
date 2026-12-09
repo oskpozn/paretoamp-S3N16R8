@@ -234,6 +234,7 @@ void ledTakeoverUser() {
 }
 
 void ledShowVolume(uint8_t pct, bool muted) {
+  if (geelen_hal::ledPixelCount() <= 1) return;
   if (pct > 100) pct = 100;
   s_vol_pct.store(pct, std::memory_order_relaxed);
   s_vol_muted.store(muted, std::memory_order_relaxed);
