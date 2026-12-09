@@ -3,8 +3,10 @@
 # Hard REQUIRES (not optional) so a missing managed component fails cmake
 # instead of compiling idf_usb_audio.cpp without usb_device_uac.h.
 set(GEELEN_USB_AUDIO_REQUIRES)
+set(GEELEN_AIRPLAY_REQUIRES raop)
 if(IDF_TARGET STREQUAL "esp32s3")
   list(APPEND GEELEN_USB_AUDIO_REQUIRES usb_device_uac)
+  set(GEELEN_AIRPLAY_REQUIRES airplay2)
 endif()
 
 idf_component_register(
@@ -66,7 +68,7 @@ idf_component_register(
     driver
     tas5805m
     led_strip
-    raop
+    ${GEELEN_AIRPLAY_REQUIRES}
     spotify
     ${GEELEN_USB_AUDIO_REQUIRES}
 )

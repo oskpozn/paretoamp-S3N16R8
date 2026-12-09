@@ -393,6 +393,7 @@ static void configure_uart_log_levels() {
   esp_log_level_set("raop-util", ESP_LOG_INFO);
   esp_log_level_set("raop-alac", ESP_LOG_INFO);
   esp_log_level_set("airplay", ESP_LOG_INFO);
+  esp_log_level_set("audio_v2", ESP_LOG_NONE);
 }
 
 // PSRAM-backed cJSON allocators. Every /api/* JSON handler builds a cJSON
@@ -523,13 +524,16 @@ extern "C" void app_main(void) {
 #if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
   const bool usb_autoswitch =
       HAL_HAS_USB_AUDIO && (src == geelen_idf::AudioSource::Usb) && g_cfg.getUsbAutoSwitchEnabled();
+  const bool arb_mode = (src == geelen_idf::AudioSource::Network) || usb_autoswitch;
   const bool auto_dlna =
-      ((src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled()) || usb_autoswitch;
+      (((src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled()) || usb_autoswitch) &&
+      g_cfg.getArbMixDlna();
 #else
   const bool usb_autoswitch = false;
+  const bool arb_mode = false;
   const bool auto_dlna = false;
 #endif
-  if ((g_cfg.getDlnaEnabled() || auto_dlna) &&
+  if (((!arb_mode && g_cfg.getDlnaEnabled()) || auto_dlna) &&
       src != geelen_idf::AudioSource::TestTone) {
     geelen_idf::dlna::start((httpd_handle_t)g_http.nativeHandle(), &g_cfg);
   }
@@ -612,6 +616,14 @@ extern "C" void app_main(void) {
     arb_hooks.stop_airplay_session = &geelen_idf::airplayStopSession;
     arb_hooks.set_airplay_enabled = &geelen_idf::airplaySetEnabled;
     arb_hooks.stop_dlna_playback = &geelen_idf::dlna::stopPlayback;
+    arb_hooks.set_dlna_enabled = [](bool en) {
+      if (en) {
+        geelen_idf::dlna::start((httpd_handle_t)g_http.nativeHandle(), &g_cfg);
+      } else {
+        geelen_idf::dlna::stopPlayback();
+        geelen_idf::dlna::stop();
+      }
+    };
     arb_hooks.stop_spotify_session = &geelen_idf::spotifyStopSession;
     arb_hooks.set_spotify_enabled = &geelen_idf::spotifySetEnabled;
     arb_hooks.restore_local_volume = []() { apply_volume_from_cfg(); };
@@ -702,7 +714,11 @@ extern "C" void app_main(void) {
   } else if (usb_autoswitch) {
     start_arb_and_snap(geelen_idf::ArbOwner::Usb);
   } else if (src == geelen_idf::AudioSource::AirPlay) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    ESP_LOGI("geelen", "AirPlay 2 mode starting");
+#else
     ESP_LOGI("geelen", "AirPlay 1 (RAOP) mode starting");
+#endif
     if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {
       ESP_LOGW("geelen", "AirPlay failed to start");
     }

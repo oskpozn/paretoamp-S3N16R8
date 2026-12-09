@@ -83,6 +83,10 @@ static const char* NVS_KEY_BT_MAC        = "bt_mac";
 static const char* NVS_KEY_DLNA_ON       = "dlna_on";
 static const char* NVS_KEY_AUTO_SW       = "auto_sw";
 static const char* NVS_KEY_USB_ASW       = "usb_asw";
+static const char* NVS_KEY_ARB_AP        = "arb_ap";
+static const char* NVS_KEY_ARB_DLNA      = "arb_dlna";
+static const char* NVS_KEY_ARB_SPOT      = "arb_spot";
+static const char* NVS_KEY_ARB_SNAP      = "arb_snap";
 static const char* NVS_KEY_VOICE_FB     = "voice_fb";
 static const char* NVS_KEY_AUDIO_LOG    = "audio_log";
 static const char* NVS_KEY_WIFI_PS      = "wifi_ps";
@@ -247,6 +251,10 @@ void ConfigManager::loadDefaults() {
   config_.dlna_on = false;
   config_.auto_switch_enabled = true;
   config_.usb_auto_switch = false;
+  config_.arb_mix_airplay = true;
+  config_.arb_mix_dlna = true;
+  config_.arb_mix_spotify = true;
+  config_.arb_mix_snap = true;
   config_.voice_feedback = true;
   config_.audio_stats_log = false;
   config_.wifi_ps = WifiPsMode::None;
@@ -565,6 +573,10 @@ bool ConfigManager::load() {
   config_.dlna_on = nvsGetBool(h, NVS_KEY_DLNA_ON, false);
   config_.auto_switch_enabled = nvsGetBool(h, NVS_KEY_AUTO_SW, true);
   config_.usb_auto_switch = nvsGetBool(h, NVS_KEY_USB_ASW, false);
+  config_.arb_mix_airplay = nvsGetBool(h, NVS_KEY_ARB_AP, true);
+  config_.arb_mix_dlna = nvsGetBool(h, NVS_KEY_ARB_DLNA, true);
+  config_.arb_mix_spotify = nvsGetBool(h, NVS_KEY_ARB_SPOT, true);
+  config_.arb_mix_snap = nvsGetBool(h, NVS_KEY_ARB_SNAP, true);
   config_.voice_feedback = nvsGetBool(h, NVS_KEY_VOICE_FB, true);
   config_.audio_stats_log = nvsGetBool(h, NVS_KEY_AUDIO_LOG, false);
   if (nvs_get_u8(h, NVS_KEY_WIFI_PS, &tmp8) == ESP_OK && tmp8 <= 2u) {
@@ -743,6 +755,10 @@ bool ConfigManager::save() {
     nvs_set_u8(h, NVS_KEY_DLNA_ON, config_.dlna_on ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_AUTO_SW, config_.auto_switch_enabled ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_USB_ASW, config_.usb_auto_switch ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_AP, config_.arb_mix_airplay ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_DLNA, config_.arb_mix_dlna ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_SPOT, config_.arb_mix_spotify ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_SNAP, config_.arb_mix_snap ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_VOICE_FB, config_.voice_feedback ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_AUDIO_LOG, config_.audio_stats_log ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_WIFI_PS, (uint8_t)config_.wifi_ps);
@@ -1154,6 +1170,26 @@ void ConfigManager::setAutoSwitchEnabled(bool on) {
 
 void ConfigManager::setUsbAutoSwitchEnabled(bool on) {
   config_.usb_auto_switch = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixAirPlay(bool on) {
+  config_.arb_mix_airplay = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixDlna(bool on) {
+  config_.arb_mix_dlna = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixSpotify(bool on) {
+  config_.arb_mix_spotify = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixSnap(bool on) {
+  config_.arb_mix_snap = on;
   markDirtyNet();
 }
 

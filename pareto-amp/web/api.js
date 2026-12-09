@@ -143,6 +143,10 @@ export const api = {
     return await j("POST", "/api/autoswitch", { usb_auto_switch: !!enabled });
   },
 
+  async setMixer(mixer) {
+    return await j("POST", "/api/autoswitch", { mixer });
+  },
+
   async setVoiceFeedback(enabled) {
     return await j("POST", "/api/voice-feedback", { enabled: !!enabled });
   },

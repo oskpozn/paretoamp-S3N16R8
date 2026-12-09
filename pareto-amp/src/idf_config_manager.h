@@ -139,6 +139,10 @@ struct Config {
   bool dlna_on;
   bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA/Spotify auto-switch (S3)
   bool usb_auto_switch;      // USB soundcard as main source + Snap/AirPlay/DLNA/Spotify auto-switch (S3)
+  bool arb_mix_airplay;      // AudioArbitrator mixer allows AirPlay 2
+  bool arb_mix_dlna;         // AudioArbitrator mixer allows DLNA
+  bool arb_mix_spotify;      // AudioArbitrator mixer allows Spotify Connect
+  bool arb_mix_snap;         // AudioArbitrator mixer allows Snapclient (when USB default)
   bool voice_feedback;  // spoken SPIFFS prompts (mode / Wi‑Fi / BT)
   bool audio_stats_log; // periodic 1 s [Audio] buf/underrun/dma_wait telemetry log
   WifiPsMode wifi_ps;   // Phase 5: Wi-Fi power-save selector
@@ -251,6 +255,15 @@ class ConfigManager {
 
   bool getUsbAutoSwitchEnabled() const { return config_.usb_auto_switch; }
   void setUsbAutoSwitchEnabled(bool on);
+
+  bool getArbMixAirPlay() const { return config_.arb_mix_airplay; }
+  void setArbMixAirPlay(bool on);
+  bool getArbMixDlna() const { return config_.arb_mix_dlna; }
+  void setArbMixDlna(bool on);
+  bool getArbMixSpotify() const { return config_.arb_mix_spotify; }
+  void setArbMixSpotify(bool on);
+  bool getArbMixSnap() const { return config_.arb_mix_snap; }
+  void setArbMixSnap(bool on);
 
   bool getVoiceFeedbackEnabled() const { return config_.voice_feedback; }
   void setVoiceFeedbackEnabled(bool on);

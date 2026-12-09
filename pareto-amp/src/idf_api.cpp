@@ -19,6 +19,7 @@
 #include "idf_airplay.h"
 #include "idf_spotify.h"
 #include "idf_audio_arbitrator.h"
+#include "idf_state_stream.h"
 #include "idf_dlna.h"
 #include "idf_usb_audio.h"
 
@@ -433,6 +434,12 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddBoolToObject(root, "supports_spotify", HAL_HAS_SPOTIFY ? true : false);
   cJSON_AddBoolToObject(root, "auto_switch", cfg->getAutoSwitchEnabled());
   cJSON_AddBoolToObject(root, "usb_auto_switch", cfg->getUsbAutoSwitchEnabled());
+  cJSON* mixer = cJSON_CreateObject();
+  cJSON_AddBoolToObject(mixer, "airplay", cfg->getArbMixAirPlay());
+  cJSON_AddBoolToObject(mixer, "dlna", cfg->getArbMixDlna());
+  cJSON_AddBoolToObject(mixer, "spotify", cfg->getArbMixSpotify());
+  cJSON_AddBoolToObject(mixer, "snapclient", cfg->getArbMixSnap());
+  cJSON_AddItemToObject(root, "mixer", mixer);
   cJSON_AddStringToObject(root, "active_owner",
                           arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
   cJSON_AddBoolToObject(root, "voice_feedback", cfg->getVoiceFeedbackEnabled());
@@ -1002,6 +1009,23 @@ static esp_err_t handle_post_autoswitch(httpd_req_t* req) {
   const cJSON* snap_en_j = cJSON_GetObjectItemCaseSensitive(body, "enabled");
   const bool has_snap = cJSON_IsBool(snap_en_j);
   const bool enabled = has_snap ? cJSON_IsTrue(snap_en_j) : cfg->getAutoSwitchEnabled();
+
+  const cJSON* mix_j = cJSON_GetObjectItemCaseSensitive(body, "mixer");
+  bool has_mixer = cJSON_IsObject(mix_j);
+  bool mix_ap = cfg->getArbMixAirPlay();
+  bool mix_dlna = cfg->getArbMixDlna();
+  bool mix_spot = cfg->getArbMixSpotify();
+  bool mix_snap = cfg->getArbMixSnap();
+  if (has_mixer) {
+    const cJSON* j_ap = cJSON_GetObjectItemCaseSensitive(mix_j, "airplay");
+    const cJSON* j_dlna = cJSON_GetObjectItemCaseSensitive(mix_j, "dlna");
+    const cJSON* j_spot = cJSON_GetObjectItemCaseSensitive(mix_j, "spotify");
+    const cJSON* j_snap = cJSON_GetObjectItemCaseSensitive(mix_j, "snapclient");
+    if (cJSON_IsBool(j_ap)) mix_ap = cJSON_IsTrue(j_ap);
+    if (cJSON_IsBool(j_dlna)) mix_dlna = cJSON_IsTrue(j_dlna);
+    if (cJSON_IsBool(j_spot)) mix_spot = cJSON_IsTrue(j_spot);
+    if (cJSON_IsBool(j_snap)) mix_snap = cJSON_IsTrue(j_snap);
+  }
   cJSON_Delete(body);
 
   bool reboot = false;
@@ -1012,23 +1036,38 @@ static esp_err_t handle_post_autoswitch(httpd_req_t* req) {
       reboot = true;
     }
   }
-  if (has_snap || !has_usb) {
+  if (has_snap) {
     cfg->setAutoSwitchEnabled(enabled);
     if (cfg->getAudioSource() == AudioSource::Network) {
       arbitrator().setEnabled(enabled);
-#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
-      if (enabled) dlna::start(req->handle, cfg);
-#endif
+    }
+  }
+  if (has_mixer) {
+    cfg->setArbMixAirPlay(mix_ap);
+    cfg->setArbMixDlna(mix_dlna);
+    cfg->setArbMixSpotify(mix_spot);
+    cfg->setArbMixSnap(mix_snap);
+    if (arbitrator().isActive()) {
+      arbitrator().applyMixer(mix_ap, mix_dlna, mix_spot, mix_snap);
     }
   }
   cfg->save();
+  stateStreamMarkDirty();
 
-  ESP_LOGI(TAG, "Auto-switch: net=%d usb=%d reboot=%d (active_owner=%s)",
-           (int)enabled, (int)usb_en, (int)reboot, arbitrator().stateName());
+  ESP_LOGI(TAG, "Auto-switch: net=%d usb=%d mix=(ap=%d dlna=%d spot=%d snap=%d) reboot=%d (active_owner=%s)",
+           (int)cfg->getAutoSwitchEnabled(), (int)cfg->getUsbAutoSwitchEnabled(),
+           (int)mix_ap, (int)mix_dlna, (int)mix_spot, (int)mix_snap,
+           (int)reboot, arbitrator().stateName());
 
   cJSON* rj = cJSON_CreateObject();
   cJSON_AddBoolToObject(rj, "enabled", cfg->getAutoSwitchEnabled());
   cJSON_AddBoolToObject(rj, "usb_auto_switch", cfg->getUsbAutoSwitchEnabled());
+  cJSON* rmix = cJSON_CreateObject();
+  cJSON_AddBoolToObject(rmix, "airplay", mix_ap);
+  cJSON_AddBoolToObject(rmix, "dlna", mix_dlna);
+  cJSON_AddBoolToObject(rmix, "spotify", mix_spot);
+  cJSON_AddBoolToObject(rmix, "snapclient", mix_snap);
+  cJSON_AddItemToObject(rj, "mixer", rmix);
   cJSON_AddBoolToObject(rj, "reboot", reboot);
   cJSON_AddStringToObject(rj, "active_owner",
                           arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
@@ -1251,8 +1290,22 @@ static esp_err_t handle_post_identity(httpd_req_t* req) {
     return send_err_json(req, HTTPD_400_BAD_REQUEST, "STA and BT MACs must differ");
   }
 
+  char prev_name[DEV_NAME_MAX] = {0};
+  char prev_host[HOSTNAME_MAX] = {0};
+  cfg->getDeviceName(prev_name, sizeof(prev_name));
+  cfg->getHostname(prev_host, sizeof(prev_host));
+
   if (name_j) cfg->setDeviceName(name_j->valuestring);
   if (host_j) cfg->setHostname(host_clear ? "" : host_norm);
+
+  char next_name[DEV_NAME_MAX] = {0};
+  char next_host[HOSTNAME_MAX] = {0};
+  cfg->getDeviceName(next_name, sizeof(next_name));
+  cfg->getHostname(next_host, sizeof(next_host));
+  const bool usb_ident_changed =
+      HAL_HAS_USB_AUDIO && (cfg->getAudioSource() == AudioSource::Usb) &&
+      (strcmp(prev_name, next_name) != 0 || strcmp(prev_host, next_host) != 0);
+
   if (sta_present) {
     if (sta_clear) cfg->clearStaMacOverride();
     else cfg->setStaMacOverride(sta_mac);
@@ -1263,7 +1316,7 @@ static esp_err_t handle_post_identity(httpd_req_t* req) {
   }
   cJSON_Delete(body);
 
-  const bool reboot = sta_present || bt_present;
+  const bool reboot = sta_present || bt_present || usb_ident_changed;
   cfg->save();
   if (!reboot) identityApplyLive();
 

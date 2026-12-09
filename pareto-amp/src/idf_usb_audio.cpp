@@ -303,12 +303,30 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
   s_engine = engine;
   s_cfg = cfg;
   const char* prod_name = (device_name && device_name[0]) ? device_name : kDefaultDeviceName;
-  uint8_t mac[6] = {0};
-  char serial_hex[16] = {0};
-  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
-    snprintf(serial_hex, sizeof(serial_hex), "%02X%02X%02X%02X%02X%02X",
-             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  char host[HOSTNAME_MAX] = {0};
+  if (s_cfg) s_cfg->getHostname(host, sizeof(host));
+  if (!host[0] && !identityCopyHostname(host, sizeof(host))) {
+    snprintf(host, sizeof(host), "%s", kFallbackHost);
   }
+  uint8_t mac[6] = {0};
+  (void)esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  // Derive USB iSerialNumber deterministically from board MAC + configured hostname + friendly name
+  // so Windows re-reads iProduct when renamed while keeping the same endpoint across reboots.
+  uint64_t fnv = 14695981039346656037ULL;
+  auto hash_bytes = [&](const void* ptr, size_t n) {
+    const uint8_t* p = (const uint8_t*)ptr;
+    for (size_t i = 0; i < n; ++i) {
+      fnv ^= p[i];
+      fnv *= 1099511628211ULL;
+    }
+  };
+  hash_bytes(mac, sizeof(mac));
+  hash_bytes("|", 1);
+  hash_bytes(host, strlen(host));
+  hash_bytes("|", 1);
+  hash_bytes(prod_name, strlen(prod_name));
+  char serial_hex[20] = {0};
+  snprintf(serial_hex, sizeof(serial_hex), "%016llX", (unsigned long long)fnv);
   uac_device_set_identity(prod_name, serial_hex);
 
   releaseUsbSerialJtag();
@@ -352,8 +370,8 @@ bool usbAudioBegin(geelen::AudioEngine* engine, ConfigManager* cfg, const char* 
 
   s_up.store(true, std::memory_order_relaxed);
   eventPost(EV_USB_MOUNTED, nullptr, 0);
-  ESP_LOGI(TAG, "UAC speaker up (%u Hz 16-bit stereo, identity '%s')",
-           (unsigned)kHostRateHz, device_name && device_name[0] ? device_name : kDefaultDeviceName);
+  ESP_LOGI(TAG, "UAC speaker up (%u Hz 16-bit stereo, identity '%s', serial '%s')",
+           (unsigned)kHostRateHz, prod_name, serial_hex);
   return true;
 }
 

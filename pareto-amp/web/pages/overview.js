@@ -16,6 +16,7 @@
 // flight we skip the tick.
 
 import { html, useEffect, useState, useRef } from "/vendor/htm-preact.mjs";
+import { MixerRow } from "/components/mixer.js";
 
 // 3 s is "live enough" for heap / RSSI / CPU while still costing the device
 // ~20 % of what the original 1 Hz poll did. The page only mounts when the
@@ -66,7 +67,7 @@ function modeLabel(mode) {
   if (mode === "dlna") return "DLNA renderer";
   if (mode === "test_tone") return "Test bench";
   if (mode === "usb") return "USB audio";
-  if (mode === "airplay") return "AirPlay 1";
+  if (mode === "airplay") return "AirPlay 2";
   if (mode === "spotify") return "Spotify Connect";
   return mode || "—";
 }
@@ -365,12 +366,12 @@ export default function Overview({ api, navigate, toast }) {
                     : state.active_owner === "snapclient"
                       ? "Snapcast active"
                       : state.active_owner === "airplay"
-                        ? "AirPlay active"
+                        ? "AirPlay 2 active"
                         : state.active_owner === "dlna"
                           ? "DLNA active"
                           : state.active_owner === "spotify"
                             ? "Spotify active"
-                            : "Grace wait (8 s)"}
+                            : "Grace wait (4 s)"}
                 </span>`
               : ""}
           </div>
@@ -400,8 +401,11 @@ export default function Overview({ api, navigate, toast }) {
               />
               <span class="switch__slider"></span>
             </span>
-            <span>USB + Auto-Switch (Snapcast / AirPlay / DLNA / Spotify)</span>
+            <span>USB + Auto-Switch (Snapcast / AirPlay 2 / DLNA / Spotify)</span>
           </label>
+          ${state.usb_auto_switch
+            ? html`<${MixerRow} state=${state} includeSnap=${true} api=${api} toast=${toast} />`
+            : ""}
         </div>`
       : ""}
 
@@ -415,12 +419,12 @@ export default function Overview({ api, navigate, toast }) {
                   ${state.active_owner === "snapclient"
                     ? "Snapcast"
                     : state.active_owner === "airplay"
-                      ? "AirPlay active"
+                      ? "AirPlay 2 active"
                       : state.active_owner === "dlna"
                         ? "DLNA active"
                         : state.active_owner === "spotify"
                           ? "Spotify active"
-                          : "Grace wait (8 s)"}
+                          : "Grace wait (4 s)"}
                 </span>`
               : ""}
           </div>
@@ -447,8 +451,11 @@ export default function Overview({ api, navigate, toast }) {
                   />
                   <span class="switch__slider"></span>
                 </span>
-                <span>Auto-switch on AirPlay / DLNA / Spotify</span>
-              </label>`
+                <span>Auto-switch on AirPlay 2 / DLNA / Spotify</span>
+              </label>
+              ${state.auto_switch !== false
+                ? html`<${MixerRow} state=${state} includeSnap=${false} api=${api} toast=${toast} />`
+                : ""}`
             : ""}
         </div>`
       : ""}
