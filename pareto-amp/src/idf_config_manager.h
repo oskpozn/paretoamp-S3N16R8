@@ -93,6 +93,34 @@ enum class EqChannelMode : uint8_t { Ganged = 0, Split = 1 };
 // inbound packets — fine for the SPA but undesirable for Snapcast / DLNA.
 enum class WifiPsMode : uint8_t { None = 0, MinModem = 1, MaxModem = 2 };
 
+enum class LedColorMode : uint8_t {
+  Off = 0,
+  Solid = 1,
+  Protocol = 2,
+  Rainbow = 3,
+};
+
+enum class LedPattern : uint8_t {
+  Static = 0,
+  Breathing = 1,
+};
+
+enum class LedProtoSlot : uint8_t {
+  Spotify = 0,
+  AirPlay = 1,
+  Dlna = 2,
+  Snapclient = 3,
+  Usb = 4,
+  Muted = 5,
+  kCount = 6,
+};
+
+struct LedRgb {
+  uint8_t r;
+  uint8_t g;
+  uint8_t b;
+};
+
 /** Wire format matches `geelen::EqBand` (16 bytes). */
 using ParametricBand = geelen::EqBand;
 
@@ -119,14 +147,16 @@ struct Config {
   bool ch_l_on;
   bool ch_r_on;
 
-  // WS2812 user colour. Brightness 0 = off. `led_user` is false until the
-  // first POST /api/led so boot status animations can finish, then the LED
-  // stays dark unless the user picked a colour.
+  // WS2812 user colour & LED steering. Brightness 0 = off. `led_user` stays
+  // false until the first POST /api/led so boot animations finish cleanly.
   uint8_t led_r;
   uint8_t led_g;
   uint8_t led_b;
   uint8_t led_bri;
   bool led_user;
+  LedColorMode led_color_mode;
+  LedPattern led_pattern;
+  LedRgb led_proto_colors[static_cast<size_t>(LedProtoSlot::kCount)];
 
   // Single-layer PEQ. Storage is `PARAMETRIC_BANDS` (=15); the runtime cap
   // (`HAL_EQ_MAX_BANDS_ACTIVE`) is 10 on Amped and 15 on Louder. `eq_active_bands`
@@ -196,7 +226,15 @@ class ConfigManager {
   uint8_t getLedB() const { return config_.led_b; }
   uint8_t getLedBrightness() const { return config_.led_bri; }
   bool getLedUser() const { return config_.led_user; }
+  LedColorMode getLedColorMode() const { return config_.led_color_mode; }
+  LedPattern getLedPattern() const { return config_.led_pattern; }
+  LedRgb getLedProtoColor(LedProtoSlot slot) const;
+  static LedRgb defaultLedProtoColor(LedProtoSlot slot);
   void setLed(uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
+  void setLedSteering(LedColorMode mode, LedPattern pattern,
+                      uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
+  void setLedProtoColor(LedProtoSlot slot, LedRgb rgb);
+  void resetLedProtoColors();
 
   // ---- Preset (legacy) --------------------------------------------------
   uint8_t getPresetId() const { return config_.preset_id; }

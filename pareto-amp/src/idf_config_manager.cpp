@@ -61,6 +61,29 @@ static const char* NVS_KEY_LED_G         = "led_g";
 static const char* NVS_KEY_LED_B         = "led_b";
 static const char* NVS_KEY_LED_BRI       = "led_bri";
 static const char* NVS_KEY_LED_USER      = "led_user";
+static const char* NVS_KEY_LED_MODE      = "led_mode";
+static const char* NVS_KEY_LED_PAT       = "led_pat";
+static const char* NVS_KEY_LED_MAP       = "led_map";
+
+static constexpr LedRgb kDefaultLedProtoColors[static_cast<size_t>(LedProtoSlot::kCount)] = {
+  {0x2B, 0xFF, 0x00},  // Spotify     #2BFF00
+  {0x00, 0x62, 0xFF},  // AirPlay     #0062FF
+  {0x7A, 0x00, 0xF5},  // DLNA/UPnP   #7A00F5
+  {0xFF, 0x66, 0x00},  // Snapclient  #FF6600
+  {0xFF, 0xDD, 0x00},  // USB Audio   #FFDD00
+  {0xFF, 0x00, 0x00},  // Muted       #FF0000
+};
+
+static void loadDefaultLedSteering(Config& cfg) {
+  cfg.led_r = 255;
+  cfg.led_g = 255;
+  cfg.led_b = 255;
+  cfg.led_bri = 30;
+  cfg.led_color_mode = LedColorMode::Off;
+  cfg.led_user = false;
+  cfg.led_pattern = LedPattern::Static;
+  memcpy(cfg.led_proto_colors, kDefaultLedProtoColors, sizeof(cfg.led_proto_colors));
+}
 // Single-layer PEQ storage. Legacy dual-layer keys (`eq_cal*`, `eq_pref*`)
 // are read on load and migrated into `eq_bands`; the writer only touches
 // the new key set below.
@@ -235,11 +258,7 @@ void ConfigManager::loadDefaults() {
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;
-  config_.led_r = 255;
-  config_.led_g = 255;
-  config_.led_b = 255;
-  config_.led_bri = 0;
-  config_.led_user = false;
+  loadDefaultLedSteering(config_);
   config_.preset_id = 0;
   for (size_t i = 0; i < EQ_BANDS; i++) config_.eq_gains[i] = FIXED_PRESET_EQ[0][i];
   loadDefaultEqBands(config_.eq_bands);
@@ -393,6 +412,28 @@ bool ConfigManager::load() {
     config_.led_bri = tmp8 > 100 ? 100 : tmp8;
   }
   config_.led_user = nvsGetBool(h, NVS_KEY_LED_USER, false);
+  if (nvs_get_u8(h, NVS_KEY_LED_MODE, &tmp8) == ESP_OK) {
+    if (tmp8 <= static_cast<uint8_t>(LedColorMode::Rainbow)) {
+      config_.led_color_mode = static_cast<LedColorMode>(tmp8);
+    }
+  } else if (config_.led_user) {
+    config_.led_color_mode = (config_.led_bri == 0) ? LedColorMode::Off : LedColorMode::Solid;
+#if CONFIG_IDF_TARGET_ESP32S3
+  } else if (config_.led_bri == 0) {
+    config_.led_bri = 30;
+#endif
+  }
+  if (nvs_get_u8(h, NVS_KEY_LED_PAT, &tmp8) == ESP_OK &&
+      tmp8 <= static_cast<uint8_t>(LedPattern::Breathing)) {
+    config_.led_pattern = static_cast<LedPattern>(tmp8);
+  }
+  {
+    size_t map_len = sizeof(config_.led_proto_colors);
+    if (nvs_get_blob(h, NVS_KEY_LED_MAP, config_.led_proto_colors, &map_len) != ESP_OK ||
+        map_len != sizeof(config_.led_proto_colors)) {
+      memcpy(config_.led_proto_colors, kDefaultLedProtoColors, sizeof(config_.led_proto_colors));
+    }
+  }
 
   if (nvs_get_u8(h, NVS_KEY_PRESET, &config_.preset_id) != ESP_OK) ok = false;
 
@@ -766,6 +807,9 @@ bool ConfigManager::save() {
     nvs_set_u8(h, NVS_KEY_LED_B, config_.led_b);
     nvs_set_u8(h, NVS_KEY_LED_BRI, config_.led_bri);
     nvs_set_u8(h, NVS_KEY_LED_USER, config_.led_user ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_LED_MODE, static_cast<uint8_t>(config_.led_color_mode));
+    nvs_set_u8(h, NVS_KEY_LED_PAT, static_cast<uint8_t>(config_.led_pattern));
+    nvs_set_blob(h, NVS_KEY_LED_MAP, config_.led_proto_colors, sizeof(config_.led_proto_colors));
   }
   if (dm & D_NET) {
     nvs_set_u8(h, NVS_KEY_SOURCE, (uint8_t)audio_source_);
@@ -964,12 +1008,49 @@ void ConfigManager::setChannels(bool l_on, bool r_on) {
   markDirtyAudio();
 }
 
+LedRgb ConfigManager::defaultLedProtoColor(LedProtoSlot slot) {
+  const size_t idx = static_cast<size_t>(slot);
+  if (idx >= static_cast<size_t>(LedProtoSlot::kCount)) return kDefaultLedProtoColors[3];
+  return kDefaultLedProtoColors[idx];
+}
+
+LedRgb ConfigManager::getLedProtoColor(LedProtoSlot slot) const {
+  const size_t idx = static_cast<size_t>(slot);
+  if (idx >= static_cast<size_t>(LedProtoSlot::kCount)) return kDefaultLedProtoColors[3];
+  return config_.led_proto_colors[idx];
+}
+
 void ConfigManager::setLed(uint8_t r, uint8_t g, uint8_t b, uint8_t brightness) {
   config_.led_r = r;
   config_.led_g = g;
   config_.led_b = b;
   config_.led_bri = brightness > 100 ? 100 : brightness;
   config_.led_user = true;
+  markDirtyAudio();
+}
+
+void ConfigManager::setLedSteering(LedColorMode mode, LedPattern pattern,
+                                   uint8_t r, uint8_t g, uint8_t b, uint8_t brightness) {
+  config_.led_color_mode = mode;
+  config_.led_pattern = pattern;
+  config_.led_r = r;
+  config_.led_g = g;
+  config_.led_b = b;
+  config_.led_bri = brightness > 100 ? 100 : brightness;
+  config_.led_user = true;
+  markDirtyAudio();
+}
+
+void ConfigManager::setLedProtoColor(LedProtoSlot slot, LedRgb rgb) {
+  const size_t idx = static_cast<size_t>(slot);
+  if (idx >= static_cast<size_t>(LedProtoSlot::kCount)) return;
+  config_.led_proto_colors[idx] = rgb;
+  config_.led_user = true;
+  markDirtyAudio();
+}
+
+void ConfigManager::resetLedProtoColors() {
+  memcpy(config_.led_proto_colors, kDefaultLedProtoColors, sizeof(config_.led_proto_colors));
   markDirtyAudio();
 }
 
@@ -1428,11 +1509,7 @@ void ConfigManager::resetAudio() {
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;
-  config_.led_r = 255;
-  config_.led_g = 255;
-  config_.led_b = 255;
-  config_.led_bri = 0;
-  config_.led_user = false;
+  loadDefaultLedSteering(config_);
   markDirtyAudio();
   save();
 }

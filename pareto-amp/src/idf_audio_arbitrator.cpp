@@ -8,6 +8,7 @@
 #include "audio_engine.h"
 #include "idf_config_manager.h"
 #include "idf_events.h"
+#include "idf_led.h"
 #include "idf_state_stream.h"
 #include "idf_voice_feedback.h"
 
@@ -120,6 +121,11 @@ void on_grace_timer(void*) {
   eventPost(EV_ARB_GRACE_EXPIRED, &epoch, sizeof(epoch));
 }
 
+inline void notify_arb_state_changed() {
+  stateStreamMarkDirty();
+  ledNotifyStateChanged();
+}
+
 void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) {
   if (!s_active.load(std::memory_order_acquire) || !s_mutex) return;
   const uint32_t evt_epoch = event_data ? *static_cast<const uint32_t*>(event_data) : 0;
@@ -152,7 +158,7 @@ void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) 
   }
 
   log_heap(def == ArbOwner::Usb ? "4s grace expired -> Usb" : "4s grace expired -> Snapclient");
-  stateStreamMarkDirty();
+  notify_arb_state_changed();
 }
 
 }  // namespace
@@ -268,7 +274,7 @@ void AudioArbitrator::setEnabled(bool en) {
     log_heap("auto-switch ENABLED");
   }
 
-  stateStreamMarkDirty();
+  notify_arb_state_changed();
 }
 
 void AudioArbitrator::applyMixer(bool airplay, bool dlna, bool spotify, bool snapclient) {
@@ -325,7 +331,7 @@ void AudioArbitrator::applyMixer(bool airplay, bool dlna, bool spotify, bool sna
   }
   ESP_LOGI(TAG, "mixer updated: ap=%d dlna=%d spot=%d snap=%d (arb_en=%d state=%s)",
            (int)eff_ap, (int)eff_dlna, (int)eff_spot, (int)eff_snap, (int)en, stateName());
-  stateStreamMarkDirty();
+  notify_arb_state_changed();
 }
 
 bool AudioArbitrator::isEnabled() const {
@@ -408,7 +414,7 @@ bool AudioArbitrator::requestOwnership(ArbOwner requester) {
            : requester == ArbOwner::Spotify ? "takeover -> Spotify"
            : requester == ArbOwner::Usb     ? "takeover -> Usb"
                                             : "takeover -> Snapclient");
-  stateStreamMarkDirty();
+  notify_arb_state_changed();
   return true;
 }
 
@@ -438,7 +444,7 @@ void AudioArbitrator::releaseOwnership(ArbOwner releaser) {
       if (!voiceFeedbackActive()) s_engine->flush();
     }
     log_heap("Snapclient idle -> Usb");
-    stateStreamMarkDirty();
+    notify_arb_state_changed();
     return;
   }
 
@@ -455,7 +461,7 @@ void AudioArbitrator::releaseOwnership(ArbOwner releaser) {
   log_heap(releaser == ArbOwner::AirPlay   ? "AirPlay stopped -> GraceWait (4s)"
            : releaser == ArbOwner::Spotify ? "Spotify stopped -> GraceWait (4s)"
                                            : "DLNA stopped -> GraceWait (4s)");
-  stateStreamMarkDirty();
+  notify_arb_state_changed();
 }
 
 bool AudioArbitrator::canFeed(ArbOwner caller) const {

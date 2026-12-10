@@ -217,10 +217,24 @@ static void add_led_json(cJSON* parent, ConfigManager* cfg) {
   cJSON_AddBoolToObject(led, "present", geelen_hal::ledPresent());
   cJSON_AddNumberToObject(led, "count", (double)geelen_hal::ledPixelCount());
   cJSON_AddStringToObject(led, "phase", ledPhaseName());
+  cJSON_AddStringToObject(led, "color_mode", ledColorModeName(cfg->getLedColorMode()));
+  cJSON_AddStringToObject(led, "pattern", ledPatternName(cfg->getLedPattern()));
   char col[8];
   format_hex_color(col, cfg->getLedR(), cfg->getLedG(), cfg->getLedB());
   cJSON_AddStringToObject(led, "color", col);
   cJSON_AddNumberToObject(led, "brightness", cfg->getLedBrightness());
+  cJSON_AddStringToObject(led, "active_state", ledProtoSlotName(ledActiveProtoSlot(cfg)));
+  const LedRgb active_rgb = ledResolveActiveColor(cfg);
+  format_hex_color(col, active_rgb.r, active_rgb.g, active_rgb.b);
+  cJSON_AddStringToObject(led, "active_color", col);
+  cJSON* pmap = cJSON_CreateObject();
+  for (uint8_t i = 0; i < static_cast<uint8_t>(LedProtoSlot::kCount); ++i) {
+    const LedProtoSlot slot = static_cast<LedProtoSlot>(i);
+    const LedRgb c = cfg->getLedProtoColor(slot);
+    format_hex_color(col, c.r, c.g, c.b);
+    cJSON_AddStringToObject(pmap, ledProtoSlotName(slot), col);
+  }
+  cJSON_AddItemToObject(led, "protocol_colors", pmap);
   cJSON_AddItemToObject(parent, "led", led);
 }
 
@@ -944,6 +958,20 @@ static esp_err_t handle_post_led(httpd_req_t* req) {
   cJSON* body = parse_body(req);
   if (!body) return ESP_FAIL;
 
+  LedColorMode mode = cfg->getLedColorMode();
+  const char* mode_str = jstr(body, "color_mode", nullptr);
+  if (mode_str && !ledColorModeFromName(mode_str, &mode)) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST, "color_mode must be off|solid|protocol|rainbow");
+  }
+
+  LedPattern pat = cfg->getLedPattern();
+  const char* pat_str = jstr(body, "pattern", nullptr);
+  if (pat_str && !ledPatternFromName(pat_str, &pat)) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST, "pattern must be static|breathing");
+  }
+
   uint8_t r = cfg->getLedR();
   uint8_t g = cfg->getLedG();
   uint8_t b = cfg->getLedB();
@@ -952,13 +980,52 @@ static esp_err_t handle_post_led(httpd_req_t* req) {
     cJSON_Delete(body);
     return send_err_json(req, HTTPD_400_BAD_REQUEST, "color must be #rrggbb");
   }
+
+  constexpr size_t kSlots = static_cast<size_t>(LedProtoSlot::kCount);
+  bool pmap_set[kSlots] = {};
+  LedRgb pmap_vals[kSlots] = {};
+  const cJSON* pmap = cJSON_GetObjectItemCaseSensitive(body, "protocol_colors");
+  if (pmap) {
+    if (!cJSON_IsObject(pmap)) {
+      cJSON_Delete(body);
+      return send_err_json(req, HTTPD_400_BAD_REQUEST, "protocol_colors must be object");
+    }
+    const cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, pmap) {
+      LedProtoSlot slot{};
+      if (!item->string || !ledProtoSlotFromName(item->string, &slot) ||
+          !cJSON_IsString(item) || !item->valuestring) {
+        cJSON_Delete(body);
+        return send_err_json(req, HTTPD_400_BAD_REQUEST, "invalid protocol_colors entry");
+      }
+      LedRgb parsed{};
+      if (!parse_hex_color(item->valuestring, &parsed.r, &parsed.g, &parsed.b)) {
+        cJSON_Delete(body);
+        return send_err_json(req, HTTPD_400_BAD_REQUEST, "protocol color must be #rrggbb");
+      }
+      const size_t idx = static_cast<size_t>(slot);
+      pmap_vals[idx] = parsed;
+      pmap_set[idx] = true;
+    }
+  }
+
+  const bool reset_proto = jbool(body, "reset_protocol_colors", false);
   int bri = jint(body, "brightness", cfg->getLedBrightness());
   if (bri < 0) bri = 0;
   if (bri > 100) bri = 100;
   cJSON_Delete(body);
 
-  cfg->setLed(r, g, b, (uint8_t)bri);
+  if (reset_proto) {
+    cfg->resetLedProtoColors();
+  }
+  for (size_t i = 0; i < kSlots; ++i) {
+    if (pmap_set[i]) {
+      cfg->setLedProtoColor(static_cast<LedProtoSlot>(i), pmap_vals[i]);
+    }
+  }
+  cfg->setLedSteering(mode, pat, r, g, b, (uint8_t)bri);
   if (&on_led_changed) on_led_changed();
+  stateStreamMarkDirty();
 
   cJSON* rj = cJSON_CreateObject();
   add_led_json(rj, cfg);

@@ -33,6 +33,7 @@ ConfigManager* s_cfg = nullptr;
 
 std::atomic<uint8_t> s_proto_vol[kNumProtos];
 std::atomic<bool> s_proto_muted[kNumProtos];
+std::atomic<bool> s_live_muted{false};
 std::atomic<bool> s_initialized{false};
 
 VolProto protoFromOwner(ArbOwner o) {
@@ -85,6 +86,9 @@ void applyEngineAndDac(uint8_t master_l, uint8_t master_r, bool master_muted, Vo
   const bool proto_muted = s_proto_muted[idx].load(std::memory_order_acquire);
   const bool hw_mode = (s_cfg->getVolumeMode() == VolumeMode::Hardware);
   const uint8_t master_pct = (master_l > master_r) ? master_l : master_r;
+  const bool eff_muted = master_muted || (hw_mode && proto_muted);
+  s_live_muted.store(eff_muted, std::memory_order_release);
+  ledNotifyStateChanged();
 
   if (geelen_hal::dacHasHwVolume()) {
     if (hw_mode) {
@@ -388,6 +392,10 @@ void volumeOnSettingsChanged() {
   }
   applyFromCfgUnlocked();
   stateStreamMarkDirty();
+}
+
+bool volumeIsLiveMuted() {
+  return s_live_muted.load(std::memory_order_acquire);
 }
 
 }  // namespace geelen_idf

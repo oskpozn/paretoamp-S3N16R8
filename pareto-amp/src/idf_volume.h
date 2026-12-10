@@ -71,4 +71,7 @@ void volumeSetProtocolFromUi(VolProto p, uint8_t pct, bool muted);
 /** Re-evaluate engine gain & sync when volume_mode or init_vol_* settings change. */
 void volumeOnSettingsChanged();
 
+/** Effective mute state across Master + (in Hardware mode) active protocol soft mute. */
+bool volumeIsLiveMuted();
+
 }  // namespace geelen_idf
