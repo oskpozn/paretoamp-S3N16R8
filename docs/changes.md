@@ -4,9 +4,9 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ---
 
-## `feat/usb-low-latency` (Pending Merge to `main`) — Low-Latency USB (`~22–26 ms`) & UI `[Audio]` Log Toggle
+## `feat/usb-low-latency` (Merged into `main`) — Low-Latency USB (`~22–26 ms`) & UI `[Audio]` Log Toggle
 
-> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `EC224934EE9A03F39B53AD9D35DCFA55D027FCC433125D50492D4E255985FC95`)
+> **Factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `EC224934EE9A03F39B53AD9D35DCFA55D027FCC433125D50492D4E255985FC95`)
 
 - **Safe Low-Latency USB Profile (`idf_main.cpp`, `idf_usb_audio.cpp`, `idf_audio_arbitrator.cpp`, `sdkconfig.usb_audio` / `sdkconfig.amped-esp32s3-idf`):**
   - Reduced USB-mode I2S TX DMA from `8 × 128` (`~23.2 ms`) to **`4 × 128`** frames (`512` frames = `~11.6 ms`).
