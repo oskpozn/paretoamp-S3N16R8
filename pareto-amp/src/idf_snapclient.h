@@ -66,6 +66,7 @@ class Snapclient {
 
 bool snapclientIsConnected();
 void snapclientSetRemoteVolumePct(uint8_t pct, bool muted);
+void snapclientRequestPresencePost(bool verify_connected);
 
 }  // namespace geelen_idf
 

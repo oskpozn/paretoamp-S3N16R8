@@ -39,6 +39,8 @@ namespace geelen_idf {
 
 static const char* TAG = "Snap";
 
+extern "C" void on_snapcast_config_changed() __attribute__((weak));
+
 namespace {
 
 Snapclient* s_snap_inst = nullptr;
@@ -50,7 +52,16 @@ bool s_push_muted = false;
 uint32_t s_push_seq = 0;
 int64_t s_push_due_us = 0;
 int64_t s_push_guard_until_us = 0;
+// 0 = idle, 1 = post presence after connect, 2 = verify connected via Client.GetStatus then post/reconnect
+std::atomic<uint8_t> s_presence_mode{0};
 TaskHandle_t s_vol_task = nullptr;
+
+void readStaMacStr(char out[18]) {
+  uint8_t mac[6] = {0};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(out, 18, "%02x:%02x:%02x:%02x:%02x:%02x",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
 
 bool resolveHostIPv4(const char* host, uint16_t port, sockaddr_in* out) {
   if (!host || !host[0] || !out) return false;
@@ -77,7 +88,9 @@ bool resolveHostIPv4(const char* host, uint16_t port, sockaddr_in* out) {
   return false;
 }
 
-bool sendTcpPayload(const char* host, uint16_t port, const char* data, size_t len) {
+bool sendTcpRequest(const char* host, uint16_t port, const char* data, size_t len,
+                    char* rx_buf, size_t rx_cap, size_t* out_rx_len) {
+  if (out_rx_len) *out_rx_len = 0;
   sockaddr_in addr{};
   if (!resolveHostIPv4(host, port, &addr)) return false;
 
@@ -99,9 +112,21 @@ bool sendTcpPayload(const char* host, uint16_t port, const char* data, size_t le
       sent_total += (size_t)n;
     }
     if (sent_total == len) {
-      char rx[256];
-      (void)::recv(fd, rx, sizeof(rx), 0);
-      ok = true;
+      if (rx_buf && rx_cap > 1) {
+        size_t got = 0;
+        while (got + 1 < rx_cap) {
+          int n = ::recv(fd, rx_buf + got, rx_cap - 1 - got, 0);
+          if (n <= 0) break;
+          got += (size_t)n;
+        }
+        rx_buf[got] = '\0';
+        if (out_rx_len) *out_rx_len = got;
+        ok = (got > 0);
+      } else {
+        char rx[256];
+        (void)::recv(fd, rx, sizeof(rx), 0);
+        ok = true;
+      }
     }
   }
   shutdown(fd, SHUT_RDWR);
@@ -109,12 +134,57 @@ bool sendTcpPayload(const char* host, uint16_t port, const char* data, size_t le
   return ok;
 }
 
-bool pushClientVolumeRpc(const char* host, uint16_t stream_port, uint8_t pct, bool muted) {
-  uint8_t mac[6] = {0};
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+bool sendHttpJsonRpcPost(const char* host, const char* json, size_t jlen,
+                         char* rx_buf, size_t rx_cap) {
+  char http_req[384];
+  const int hlen = snprintf(
+      http_req, sizeof(http_req),
+      "POST /jsonrpc HTTP/1.1\r\n"
+      "Host: %s:1780\r\n"
+      "Content-Type: application/json\r\n"
+      "Content-Length: %u\r\n"
+      "Connection: close\r\n\r\n%s",
+      host, (unsigned)jlen, json);
+  if (hlen <= 0 || (size_t)hlen >= sizeof(http_req)) return false;
+  return sendTcpRequest(host, 1780, http_req, (size_t)hlen, rx_buf, rx_cap, nullptr);
+}
+
+bool checkClientConnectedOnServer(const char* host) {
   char mac_str[18];
-  snprintf(mac_str, sizeof(mac_str), "%02x:%02x:%02x:%02x:%02x:%02x",
-           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  readStaMacStr(mac_str);
+
+  char json[160];
+  const int jlen = snprintf(
+      json, sizeof(json),
+      "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"Client.GetStatus\","
+      "\"params\":{\"id\":\"%s\"}}",
+      mac_str);
+  if (jlen <= 0 || (size_t)jlen >= sizeof(json)) return false;
+
+  char rx[768];
+  if (!sendHttpJsonRpcPost(host, json, (size_t)jlen, rx, sizeof(rx))) {
+    return false;
+  }
+  const char* body = strstr(rx, "\r\n\r\n");
+  body = body ? (body + 4) : rx;
+  cJSON* root = cJSON_Parse(body);
+  if (!root) return false;
+
+  bool is_conn = false;
+  const cJSON* res = cJSON_GetObjectItemCaseSensitive(root, "result");
+  const cJSON* client = res ? cJSON_GetObjectItemCaseSensitive(res, "client") : nullptr;
+  const cJSON* conn = client ? cJSON_GetObjectItemCaseSensitive(client, "connected") : nullptr;
+  if (cJSON_IsBool(conn) && cJSON_IsTrue(conn)) {
+    is_conn = true;
+  }
+  cJSON_Delete(root);
+  return is_conn;
+}
+
+bool pushClientVolumeRpc(const char* host, uint16_t stream_port, uint8_t pct, bool muted,
+                         bool prefer_http, const char* log_prefix) {
+  char mac_str[18];
+  readStaMacStr(mac_str);
 
   char json[224];
   const int jlen = snprintf(
@@ -124,43 +194,69 @@ bool pushClientVolumeRpc(const char* host, uint16_t stream_port, uint8_t pct, bo
       mac_str, muted ? "true" : "false", (unsigned)pct);
   if (jlen <= 0 || (size_t)jlen >= sizeof(json)) return false;
 
-  // 1) Try Snapserver raw TCP JSON-RPC port (stream_port + 1, default 1705).
+  const uint16_t ctrl_port = (stream_port < 65535) ? (uint16_t)(stream_port + 1) : 1705;
   char tcp_msg[232];
   memcpy(tcp_msg, json, (size_t)jlen);
   tcp_msg[jlen] = '\r';
   tcp_msg[jlen + 1] = '\n';
-  const uint16_t ctrl_port = (stream_port < 65535) ? (uint16_t)(stream_port + 1) : 1705;
-  if (sendTcpPayload(host, ctrl_port, tcp_msg, (size_t)jlen + 2)) {
-    ESP_LOGI(TAG, "Client.SetVolume -> %s:%u pct=%u muted=%d",
-             host, (unsigned)ctrl_port, (unsigned)pct, (int)muted);
-    return true;
+
+  if (prefer_http) {
+    if (sendHttpJsonRpcPost(host, json, (size_t)jlen, nullptr, 0)) {
+      ESP_LOGI(TAG, "%s HTTP -> %s:1780 pct=%u muted=%d",
+               log_prefix, host, (unsigned)pct, (int)muted);
+      return true;
+    }
+    if (sendTcpRequest(host, ctrl_port, tcp_msg, (size_t)jlen + 2, nullptr, 0, nullptr)) {
+      ESP_LOGI(TAG, "%s TCP -> %s:%u pct=%u muted=%d",
+               log_prefix, host, (unsigned)ctrl_port, (unsigned)pct, (int)muted);
+      return true;
+    }
+  } else {
+    // 1) Try Snapserver raw TCP JSON-RPC port (stream_port + 1, default 1705).
+    if (sendTcpRequest(host, ctrl_port, tcp_msg, (size_t)jlen + 2, nullptr, 0, nullptr)) {
+      ESP_LOGI(TAG, "%s -> %s:%u pct=%u muted=%d",
+               log_prefix, host, (unsigned)ctrl_port, (unsigned)pct, (int)muted);
+      return true;
+    }
+    // 2) Fallback: Snapserver HTTP JSON-RPC endpoint POST :1780/jsonrpc.
+    if (sendHttpJsonRpcPost(host, json, (size_t)jlen, nullptr, 0)) {
+      ESP_LOGI(TAG, "%s HTTP -> %s:1780 pct=%u muted=%d",
+               log_prefix, host, (unsigned)pct, (int)muted);
+      return true;
+    }
   }
 
-  // 2) Fallback: Snapserver HTTP JSON-RPC endpoint POST :1780/jsonrpc.
-  char http_req[384];
-  const int hlen = snprintf(
-      http_req, sizeof(http_req),
-      "POST /jsonrpc HTTP/1.1\r\n"
-      "Host: %s:1780\r\n"
-      "Content-Type: application/json\r\n"
-      "Content-Length: %d\r\n"
-      "Connection: close\r\n\r\n%s",
-      host, jlen, json);
-  if (hlen > 0 && (size_t)hlen < sizeof(http_req) &&
-      sendTcpPayload(host, 1780, http_req, (size_t)hlen)) {
-    ESP_LOGI(TAG, "Client.SetVolume HTTP -> %s:1780 pct=%u muted=%d",
-             host, (unsigned)pct, (int)muted);
-    return true;
-  }
-
-  ESP_LOGW(TAG, "Client.SetVolume failed (%s:%u / :1780)", host, (unsigned)ctrl_port);
+  ESP_LOGW(TAG, "%s failed (%s:%u / :1780)", log_prefix, host, (unsigned)ctrl_port);
   return false;
 }
 
 void snapVolTask(void*) {
+  uint32_t last_handled_seq = 0;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     for (;;) {
+      const uint8_t pres = s_presence_mode.exchange(0, std::memory_order_acq_rel);
+      if (pres != 0 && s_snap_cfg) {
+        char host[SNAPCAST_HOST_MAX] = {0};
+        s_snap_cfg->getSnapcastHost(host, sizeof(host));
+        const uint16_t port = s_snap_cfg->getSnapcastPort();
+        if (host[0] != '\0') {
+          if (pres == 2 && s_snap_inst && s_snap_inst->isConnected() &&
+              !checkClientConnectedOnServer(host)) {
+            ESP_LOGW(TAG, "Presence check: server %s reports client absent/offline; reconnecting", host);
+            if (&on_snapcast_config_changed) on_snapcast_config_changed();
+          } else {
+            if (pres == 1) {
+              // Wait briefly after TCP Hello so initial ServerSettings settles first.
+              vTaskDelay(pdMS_TO_TICKS(150));
+            }
+            const uint8_t cur_pct = volumeGetProtoPct(VolProto::Snapclient);
+            const bool cur_muted = volumeGetProtoMuted(VolProto::Snapclient);
+            (void)pushClientVolumeRpc(host, port, cur_pct, cur_muted, true, "Presence POST");
+          }
+        }
+      }
+
       int64_t due = 0;
       uint8_t pct = 100;
       bool muted = false;
@@ -172,21 +268,24 @@ void snapVolTask(void*) {
       seq = s_push_seq;
       taskEXIT_CRITICAL(&s_vol_mux);
 
-      const int64_t now = esp_timer_get_time();
-      if (now < due) {
-        int64_t rem_ms = (due - now + 999) / 1000;
-        if (rem_ms > 90) rem_ms = 90;
-        if (rem_ms < 10) rem_ms = 10;
-        vTaskDelay(pdMS_TO_TICKS((uint32_t)rem_ms));
-        continue;
-      }
+      if (seq != last_handled_seq) {
+        const int64_t now = esp_timer_get_time();
+        if (now < due) {
+          int64_t rem_ms = (due - now + 999) / 1000;
+          if (rem_ms > 90) rem_ms = 90;
+          if (rem_ms < 10) rem_ms = 10;
+          vTaskDelay(pdMS_TO_TICKS((uint32_t)rem_ms));
+          continue;
+        }
+        last_handled_seq = seq;
 
-      if (s_snap_cfg && s_snap_inst && s_snap_inst->isConnected()) {
-        char host[SNAPCAST_HOST_MAX] = {0};
-        s_snap_cfg->getSnapcastHost(host, sizeof(host));
-        const uint16_t port = s_snap_cfg->getSnapcastPort();
-        if (host[0] != '\0') {
-          (void)pushClientVolumeRpc(host, port, pct, muted);
+        if (s_snap_cfg && s_snap_inst && s_snap_inst->isConnected()) {
+          char host[SNAPCAST_HOST_MAX] = {0};
+          s_snap_cfg->getSnapcastHost(host, sizeof(host));
+          const uint16_t port = s_snap_cfg->getSnapcastPort();
+          if (host[0] != '\0') {
+            (void)pushClientVolumeRpc(host, port, pct, muted, false, "Client.SetVolume");
+          }
         }
       }
 
@@ -194,9 +293,19 @@ void snapVolTask(void*) {
       taskENTER_CRITICAL(&s_vol_mux);
       cur_seq = s_push_seq;
       taskEXIT_CRITICAL(&s_vol_mux);
-      if (cur_seq == seq) break;
+      if (s_presence_mode.load(std::memory_order_acquire) == 0 && cur_seq == last_handled_seq) {
+        break;
+      }
     }
   }
+}
+
+void ensureVolTask() {
+  if (!s_vol_task) {
+    // Keep stack in internal DRAM on S3 per FreeRTOS stack rule.
+    xTaskCreatePinnedToCore(snapVolTask, "snap-vol", 4096, nullptr, 4, &s_vol_task, 0);
+  }
+  if (s_vol_task) xTaskNotifyGive(s_vol_task);
 }
 
 }  // namespace
@@ -227,11 +336,16 @@ void snapclientSetRemoteVolumePct(uint8_t pct, bool muted) {
   s_push_guard_until_us = now + 500000;
   taskEXIT_CRITICAL(&s_vol_mux);
 
-  if (!s_vol_task) {
-    // Keep stack in internal DRAM on S3 per FreeRTOS stack rule.
-    xTaskCreatePinnedToCore(snapVolTask, "snap-vol", 4096, nullptr, 4, &s_vol_task, 0);
+  ensureVolTask();
+}
+
+void snapclientRequestPresencePost(bool verify_connected) {
+  if (!s_snap_cfg) return;
+  const uint8_t want = verify_connected ? 2 : 1;
+  uint8_t cur = s_presence_mode.load(std::memory_order_acquire);
+  while (cur < want && !s_presence_mode.compare_exchange_weak(cur, want, std::memory_order_acq_rel)) {
   }
-  if (s_vol_task) xTaskNotifyGive(s_vol_task);
+  ensureVolTask();
 }
 
 bool Snapclient::connect(const char* host, uint16_t port) {

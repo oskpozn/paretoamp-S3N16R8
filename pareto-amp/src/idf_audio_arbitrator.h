@@ -40,6 +40,7 @@ enum class ArbState : uint8_t {
 
 struct ArbHooks {
   void (*stop_snapclient)() = nullptr;
+  void (*on_snapclient_resumed)() = nullptr;
   void (*stop_airplay_session)() = nullptr;
   void (*set_airplay_enabled)(bool en) = nullptr;
   void (*stop_dlna_playback)() = nullptr;

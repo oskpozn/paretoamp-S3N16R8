@@ -143,6 +143,9 @@ void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) 
   if (s_hooks.restore_local_volume) {
     s_hooks.restore_local_volume();
   }
+  if (def == ArbOwner::Snapclient && s_hooks.on_snapclient_resumed) {
+    s_hooks.on_snapclient_resumed();
+  }
   if (s_engine) {
     applyPrefillForOwner(def);
     if (!voiceFeedbackActive()) s_engine->flush();
@@ -242,6 +245,10 @@ void AudioArbitrator::setEnabled(bool en) {
     if (was_dlna && s_hooks.stop_dlna_playback) s_hooks.stop_dlna_playback();
     if (was_spotify && s_hooks.stop_spotify_session) s_hooks.stop_spotify_session();
     if (s_hooks.restore_local_volume) s_hooks.restore_local_volume();
+    if (def == ArbOwner::Snapclient && (was_airplay || was_dlna || was_spotify) &&
+        s_hooks.on_snapclient_resumed) {
+      s_hooks.on_snapclient_resumed();
+    }
     if (s_engine) {
       applyPrefillForOwner(def);
       if (!voiceFeedbackActive()) s_engine->flush();
@@ -308,6 +315,9 @@ void AudioArbitrator::applyMixer(bool airplay, bool dlna, bool spotify, bool sna
       stopSessionForOwner(victim);
     }
     if (s_hooks.restore_local_volume) s_hooks.restore_local_volume();
+    if (def == ArbOwner::Snapclient && s_hooks.on_snapclient_resumed) {
+      s_hooks.on_snapclient_resumed();
+    }
     if (s_engine) {
       applyPrefillForOwner(def);
       if (!voiceFeedbackActive()) s_engine->flush();
@@ -382,6 +392,10 @@ bool AudioArbitrator::requestOwnership(ArbOwner requester) {
   if (stop_spotify && s_hooks.stop_spotify_session) s_hooks.stop_spotify_session();
   if (leaving_snap && requester != ArbOwner::Snapclient && s_hooks.restore_local_volume) {
     s_hooks.restore_local_volume();
+  }
+  if (requester == ArbOwner::Snapclient && prev_state != ArbState::Snapclient &&
+      s_hooks.on_snapclient_resumed) {
+    s_hooks.on_snapclient_resumed();
   }
 
   if (s_engine) {

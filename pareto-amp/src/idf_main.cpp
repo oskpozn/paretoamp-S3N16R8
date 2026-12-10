@@ -69,6 +69,7 @@ static geelen_idf::A2dpSink g_a2dp;
 // Declared weak on the caller side (idf_http_server.cpp) so that side stays
 // decoupled from Snapclient.
 static std::atomic<bool> g_snap_cfg_dirty{false};
+static std::atomic<bool> g_snap_resume_pending{false};
 
 extern "C" void on_snapcast_config_changed() {
   g_snap_cfg_dirty.store(true, std::memory_order_release);
@@ -591,6 +592,12 @@ extern "C" void app_main(void) {
     if (def_owner == geelen_idf::ArbOwner::Snapclient) {
       arb_hooks.stop_snapclient = []() { g_snap.requestDisconnect(); };
     }
+    arb_hooks.on_snapclient_resumed = []() {
+      g_snap_resume_pending.store(true, std::memory_order_release);
+      if (geelen_idf::snapclientIsConnected()) {
+        geelen_idf::snapclientRequestPresencePost(true);
+      }
+    };
     arb_hooks.stop_airplay_session = &geelen_idf::airplayStopSession;
     arb_hooks.set_airplay_enabled = &geelen_idf::airplaySetEnabled;
     arb_hooks.stop_dlna_playback = &geelen_idf::dlna::stopPlayback;
@@ -655,6 +662,10 @@ extern "C" void app_main(void) {
               vTaskDelay(pdMS_TO_TICKS(100));
               continue;
             }
+            const bool resumed = g_snap_resume_pending.exchange(false, std::memory_order_acq_rel);
+            if (resumed) {
+              last_disconnect_ms = 0;
+            }
             if (!g_snap.isConnected()) {
               if (was_connected) {
                 was_connected = false;
@@ -684,6 +695,7 @@ extern "C" void app_main(void) {
               }
               was_connected = true;
               geelen_idf::stateStreamMarkDirty();
+              geelen_idf::snapclientRequestPresencePost(false);
             }
             g_snap.tick();
           }
