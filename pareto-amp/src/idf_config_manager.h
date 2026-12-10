@@ -114,6 +114,7 @@ struct Config {
   int8_t init_vol_airplay;   // -1 = inherit master, 0..100 = fixed initial %
   int8_t init_vol_spotify;   // -1 = inherit master, 0..100 = fixed initial %
   int8_t init_vol_dlna;      // -1 = inherit master, 0..100 = fixed initial %
+  uint16_t airplay_idle_sec; // 0 = never (sender decides), 30..3600 = no-track disconnect s
   StereoMode stereo_mode;
   bool ch_l_on;
   bool ch_r_on;
@@ -180,6 +181,8 @@ class ConfigManager {
   void setInitVolSpotify(int8_t v);
   int8_t getInitVolDlna() const { return config_.init_vol_dlna; }
   void setInitVolDlna(int8_t v);
+  uint16_t getAirplayIdleSec() const { return config_.airplay_idle_sec; }
+  void setAirplayIdleSec(uint16_t s);
 
   // ---- Channels ---------------------------------------------------------
   StereoMode getStereoMode() const { return config_.stereo_mode; }

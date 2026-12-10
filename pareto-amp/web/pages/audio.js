@@ -71,6 +71,13 @@ const PROTO_DEFS = [
   },
 ];
 
+function fmtDurationSec(sec) {
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s === 0 ? `${m}m` : `${m}m ${s}s`;
+}
+
 function ProtocolVolumeRow({
   def,
   entry,
@@ -83,11 +90,14 @@ function ProtocolVolumeRow({
   const serverV = typeof entry?.v === "number" ? entry.v : 100;
   const serverMuted = !!entry?.muted;
   const serverInit = typeof entry?.init === "number" ? entry.init : -1;
+  const serverIdleS = typeof entry?.idle_disconnect_s === "number" ? entry.idle_disconnect_s : 0;
 
   const [v, setV] = useState(serverV);
   const [pMuted, setPMuted] = useState(serverMuted);
   const [initMode, setInitMode] = useState(serverInit >= 0 ? "fixed" : "inherit");
   const [initV, setInitV] = useState(serverInit >= 0 ? serverInit : 100);
+  const [idleOn, setIdleOn] = useState(serverIdleS >= 30);
+  const [idleS, setIdleS] = useState(serverIdleS >= 30 ? Math.min(3600, serverIdleS) : 120);
 
   const draggingV = useRef(false);
   const echoVUntil = useRef(0);
@@ -96,6 +106,10 @@ function ProtocolVolumeRow({
   const draggingInit = useRef(false);
   const echoInitUntil = useRef(0);
   const commitInitT = useRef(null);
+
+  const draggingIdle = useRef(false);
+  const echoIdleUntil = useRef(0);
+  const commitIdleT = useRef(null);
 
   useEffect(() => {
     if (!draggingV.current && Date.now() >= echoVUntil.current) {
@@ -110,6 +124,14 @@ function ProtocolVolumeRow({
       if (serverInit >= 0) setInitV(serverInit);
     }
   }, [serverInit]);
+
+  useEffect(() => {
+    if (def.key !== "airplay") return;
+    if (!draggingIdle.current && Date.now() >= echoIdleUntil.current) {
+      setIdleOn(serverIdleS >= 30);
+      if (serverIdleS >= 30) setIdleS(Math.min(3600, serverIdleS));
+    }
+  }, [def.key, serverIdleS]);
 
   function commitLive(nextV, nextMuted) {
     echoVUntil.current = Date.now() + 350;
@@ -129,6 +151,18 @@ function ProtocolVolumeRow({
     commitInitT.current = setTimeout(async () => {
       try {
         await api.setVolumeSettings({ initial: { [def.key]: nextVal } });
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    }, 40);
+  }
+
+  function commitIdle(nextSec) {
+    echoIdleUntil.current = Date.now() + 400;
+    clearTimeout(commitIdleT.current);
+    commitIdleT.current = setTimeout(async () => {
+      try {
+        await api.setVolumeSettings({ airplay_idle_s: nextSec });
       } catch (e) {
         toast(String(e), "err");
       }
@@ -225,6 +259,55 @@ function ProtocolVolumeRow({
           <span style="font-size: var(--text-xs); color: var(--fg-2);">${def.hint}</span>
         `}
       </div>
+
+      ${def.key === "airplay" ? html`
+        <div class="row--between" style="margin-top: var(--sp-2); gap: var(--sp-3); flex-wrap: wrap;">
+          <div class="row" style="gap: var(--sp-2); flex-wrap: wrap;">
+            <span style="font-size: var(--text-xs); color: var(--fg-1);">No-track disconnect:</span>
+            <div class="pill-group">
+              <button
+                type="button"
+                class=${"btn" + (!idleOn ? " btn--primary" : "")}
+                style="padding: 3px 9px; font-size: var(--text-xs);"
+                onClick=${() => {
+                  setIdleOn(false);
+                  commitIdle(0);
+                }}>Off</button>
+              <button
+                type="button"
+                class=${"btn" + (idleOn ? " btn--primary" : "")}
+                style="padding: 3px 9px; font-size: var(--text-xs);"
+                onClick=${() => {
+                  setIdleOn(true);
+                  commitIdle(idleS);
+                }}>30s – 60m</button>
+            </div>
+          </div>
+          ${idleOn ? html`
+            <div class="row" style="gap: var(--sp-2); flex: 1; min-width: 170px;">
+              <input
+                class="slider"
+                type="range"
+                min="30"
+                max="3600"
+                step="30"
+                value=${idleS}
+                style=${`--fill:${Math.round(((idleS - 30) / 3570) * 100)}`}
+                onInput=${(e) => {
+                  draggingIdle.current = true;
+                  setIdleS(parseInt(e.target.value, 10));
+                }}
+                onChange=${() => {
+                  draggingIdle.current = false;
+                  commitIdle(idleS);
+                }} />
+              <span class="chip">${fmtDurationSec(idleS)}</span>
+            </div>
+          ` : html`
+            <span style="font-size: var(--text-xs); color: var(--fg-2);">Stays connected until sender disconnects.</span>
+          `}
+        </div>
+      ` : ""}
     </div>
   `;
 }

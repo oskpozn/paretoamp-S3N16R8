@@ -6,11 +6,14 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `feat/airplay2` — Volume Mode (`Software` / `Hardware`), Per-Protocol Sliders, Linear USB Volume & HID Windows Sync
 
-> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `31583BE536EA520C6B2F783DFB426B064DFB54B4EC663372E3849B1B59535C0C`)
+> **Branch factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k.bin) (`11,665,408` bytes, SHA-256 `E9E6F6E2920ECB24E2B0E82E22266CC7D73EEF3D13BC295E8B8ED8AC2B805CC8`)
 
 - **Onboard WS2812 RGB Status LED Restored (`hal/boards/amped_s3.h`, `idf_led.cpp`):**
   - Re-enabled `HAL_HAS_WS2812=1` with `HAL_PIN_WS2812=GPIO_NUM_48` (matching ESP32-S3-N16R8 boards with onboard RGB LED), restoring the **Status LED** color & brightness card on **Overview** (`POST /api/led`).
   - Kept the `led` task stack in internal DRAM on S3, replaced the 200 ms continuous RMT refresh loop in `Phase::User` with dirty-triggered updates (`s_user_dirty`), and skipped `ledShowVolume()`'s white volume bar when `ledPixelCount() <= 1` so Master / Snapclient / Snapserver volume changes no longer overwrite the single onboard RGB LED.
+- **Configurable AirPlay No-Track Disconnect (`idf_config_manager.*`, `idf_api.cpp`, `idf_airplay.cpp`, `rtsp_server.*`, `pareto_ap2_shim.c`, `web/pages/audio.js`):**
+  - Added an **Off** / **30s – 60m** (`step 30s`, NVS key `ap_idle_s`) **No-track disconnect** setting under **Audio → Protocol Volumes & Initial Levels → AirPlay** (`POST /api/volume/settings` `airplay_idle_s`, `/api/state` `volume.protocols.airplay.idle_disconnect_s`).
+  - When AirPlay 2 stays connected with no audio / paused / flushed for longer than the configured timeout, `airplay_task` triggers `pareto_ap2_end_session()` (`rtsp_server_disconnect_clients()` + `audio_receiver_end_session()`), cleanly closing the RTSP client slot and returning ownership via `AudioArbitrator` (`4 s` grace).
 - **Snapclient Live Reconnect, Switchback Presence & Status (`idf_audio_arbitrator.*`, `idf_main.cpp`, `idf_api.cpp`, `idf_snapclient.*`):**
   - Added `ArbHooks::on_snapclient_resumed` whenever `AudioArbitrator` switches back to `Snapclient`, resetting reconnect cooldown and invoking `snapclientRequestPresencePost()` (`Client.GetStatus` check on `POST :1780/jsonrpc` + automatic `:1704` `Hello` reconnect if missing/offline + HTTP `POST :1780/jsonrpc` presence update) so the client re-registers cleanly even after extended Spotify/AirPlay 2 sessions.
   - Added `extern "C"` linkage on `on_snapcast_config_changed()` + `g_snap_cfg_dirty`, fixed `handle_post_snapcast()` host buffer UAF + NVS `cfg->save()`, and added `snapcast.connected` to `/api/state`.

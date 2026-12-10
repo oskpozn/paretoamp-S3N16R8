@@ -58,10 +58,30 @@ std::atomic<bool> s_mdns_published{false};
 std::atomic<bool> s_ap2_inited{false};
 std::atomic<bool> s_rtsp_running{false};
 std::atomic<bool> s_session_active{false};
+std::atomic<bool> s_ap_connected{false};
 std::atomic<bool> s_ap_playing{false};
 std::atomic<bool> s_ap_vol_inited{false};
 std::atomic<bool> s_abort_pending{false};
+std::atomic<int64_t> s_idle_since_us{0};
 std::atomic<int> s_source_rate{geelen::SAMPLE_RATE};
+
+static void arm_idle_timer_if_unset() {
+  int64_t expected = 0;
+  s_idle_since_us.compare_exchange_strong(expected, esp_timer_get_time(),
+                                          std::memory_order_acq_rel);
+}
+
+static void clear_idle_timer() {
+  s_idle_since_us.store(0, std::memory_order_release);
+}
+
+static bool pcm_has_signal(const int16_t* pcm, size_t frames) {
+  if (!pcm || frames == 0) return false;
+  for (size_t i = 0; i < frames * 2; ++i) {
+    if (pcm[i] > 2 || pcm[i] < -2) return true;
+  }
+  return false;
+}
 
 int16_t* s_src_pcm = nullptr;
 int16_t* s_out_pcm = nullptr;
@@ -155,8 +175,10 @@ static void cb_on_activity(bool active) {
       wake_task();
       return;
     }
+    s_ap_connected.store(true, std::memory_order_release);
     s_session_active.store(true, std::memory_order_release);
     s_ap_playing.store(true, std::memory_order_release);
+    clear_idle_timer();
     const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
     volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
     if (s_engine && !arbitrator().isActive()) {
@@ -167,7 +189,9 @@ static void cb_on_activity(bool active) {
              (unsigned)airplayPrefillMs(), (unsigned)currentDmaMs());
     wake_task();
   } else {
+    s_ap_connected.store(false, std::memory_order_release);
     s_ap_playing.store(false, std::memory_order_release);
+    clear_idle_timer();
     s_ap_vol_inited.store(false, std::memory_order_release);
     if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
       if (arbitrator().isActive()) {
@@ -185,7 +209,12 @@ static void cb_on_playback_event(pareto_ap2_event_t evt, const char* title,
                                  const char* artist, const char* album) {
   switch (evt) {
     case PARETO_AP2_EVT_CONNECTED:
+      s_ap_connected.store(true, std::memory_order_release);
+      if (!s_ap_playing.load(std::memory_order_acquire)) {
+        arm_idle_timer_if_unset();
+      }
       ESP_LOGI(TAG, "AirPlay 2 client connected");
+      wake_task();
       break;
     case PARETO_AP2_EVT_PLAYING:
       if (!s_enabled.load(std::memory_order_acquire)) {
@@ -206,18 +235,23 @@ static void cb_on_playback_event(pareto_ap2_event_t evt, const char* title,
         const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
         volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
       }
+      s_ap_connected.store(true, std::memory_order_release);
       s_ap_playing.store(true, std::memory_order_release);
+      clear_idle_timer();
       wake_task();
       break;
     case PARETO_AP2_EVT_PAUSED:
       s_ap_playing.store(false, std::memory_order_release);
+      arm_idle_timer_if_unset();
       if (s_engine && (!arbitrator().isActive() || arbitrator().canFeed(ArbOwner::AirPlay))) {
         s_engine->flush();
       }
       wake_task();
       break;
     case PARETO_AP2_EVT_DISCONNECTED:
+      s_ap_connected.store(false, std::memory_order_release);
       s_ap_playing.store(false, std::memory_order_release);
+      clear_idle_timer();
       s_ap_vol_inited.store(false, std::memory_order_release);
       if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
         if (arbitrator().isActive()) {
@@ -268,6 +302,11 @@ static void pump_one_block(int16_t* src_pcm, int16_t* out_pcm) {
   const int src_rate = s_source_rate.load(std::memory_order_acquire);
   if (src_rate == geelen::SAMPLE_RATE) {
     size_t got = pareto_ap2_read_pcm(out_pcm, kBlockFrames);
+    if (got > 0 && pcm_has_signal(out_pcm, got)) {
+      clear_idle_timer();
+    } else {
+      arm_idle_timer_if_unset();
+    }
     if (got == 0) {
       got = kBlockFrames;
       memset(out_pcm, 0, got * 2 * sizeof(int16_t));
@@ -285,6 +324,11 @@ static void pump_one_block(int16_t* src_pcm, int16_t* out_pcm) {
   if (req_src > kResampSrcMax) req_src = kResampSrcMax;
 
   size_t got = pareto_ap2_read_pcm(src_pcm, req_src);
+  if (got > 0 && pcm_has_signal(src_pcm, got)) {
+    clear_idle_timer();
+  } else {
+    arm_idle_timer_if_unset();
+  }
   if (got == 0) {
     got = req_src;
     memset(src_pcm, 0, got * 2 * sizeof(int16_t));
@@ -324,6 +368,27 @@ static void airplay_task(void*) {
   while (s_running.load(std::memory_order_acquire)) {
     if (s_abort_pending.exchange(false, std::memory_order_acq_rel)) {
       pareto_ap2_end_session();
+    }
+
+    const uint16_t idle_limit_s = s_cfg ? s_cfg->getAirplayIdleSec() : 0;
+    const bool idle_state =
+        s_session_active.load(std::memory_order_acquire) ||
+        s_ap_connected.load(std::memory_order_acquire);
+    if (idle_limit_s > 0 && idle_state) {
+      if (!s_ap_playing.load(std::memory_order_acquire)) {
+        arm_idle_timer_if_unset();
+      }
+      const int64_t idle_since = s_idle_since_us.load(std::memory_order_acquire);
+      if (idle_since > 0 &&
+          (esp_timer_get_time() - idle_since) >= (int64_t)idle_limit_s * 1000000LL) {
+        ESP_LOGI(TAG, "AirPlay 2 idle for %u s with no track — disconnecting session",
+                 (unsigned)idle_limit_s);
+        clear_idle_timer();
+        pareto_ap2_end_session();
+        continue;
+      }
+    } else if (!idle_state) {
+      clear_idle_timer();
     }
 
     const bool want_listen = s_enabled.load(std::memory_order_acquire) &&

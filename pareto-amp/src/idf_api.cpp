@@ -415,6 +415,9 @@ static void fill_volume_object(cJSON* vol, ConfigManager* cfg, bool legacy_scala
     cJSON_AddNumberToObject(po, "v", volumeGetProtoPct(p));
     cJSON_AddBoolToObject(po, "muted", volumeGetProtoMuted(p));
     cJSON_AddNumberToObject(po, "init", volumeGetProtoInit(p));
+    if (p == VolProto::AirPlay) {
+      cJSON_AddNumberToObject(po, "idle_disconnect_s", (double)cfg->getAirplayIdleSec());
+    }
     cJSON_AddItemToObject(protos, volProtoName(p), po);
   };
   add_p(VolProto::Snapclient);
@@ -873,6 +876,15 @@ static esp_err_t handle_post_volume_settings(httpd_req_t* req) {
     cfg->setInitVolSpotify((int8_t)parse_init_item(init, "spotify", cfg->getInitVolSpotify()));
     cfg->setInitVolDlna((int8_t)parse_init_item(init, "dlna", cfg->getInitVolDlna()));
   }
+  const cJSON* ap_idle = cJSON_GetObjectItemCaseSensitive(body, "airplay_idle_s");
+  if (ap_idle) {
+    if (cJSON_IsNull(ap_idle)) {
+      cfg->setAirplayIdleSec(0);
+    } else if (cJSON_IsNumber(ap_idle)) {
+      const int v = ap_idle->valueint;
+      cfg->setAirplayIdleSec(v <= 0 ? 0 : (uint16_t)v);
+    }
+  }
   cJSON_Delete(body);
 
   volumeOnSettingsChanged();
@@ -886,6 +898,7 @@ static esp_err_t handle_post_volume_settings(httpd_req_t* req) {
   cJSON_AddNumberToObject(ini, "spotify", cfg->getInitVolSpotify());
   cJSON_AddNumberToObject(ini, "dlna", cfg->getInitVolDlna());
   cJSON_AddItemToObject(rj, "initial", ini);
+  cJSON_AddNumberToObject(rj, "airplay_idle_s", (double)cfg->getAirplayIdleSec());
   return send_json(req, rj);
 }
 

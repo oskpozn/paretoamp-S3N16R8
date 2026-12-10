@@ -577,6 +577,17 @@ esp_err_t rtsp_server_start(void) {
   return ESP_OK;
 }
 
+void rtsp_server_disconnect_clients(void) {
+  for (int i = 0; i < 2; i++) {
+    if (clients[i].task != NULL) {
+      clients[i].should_stop = true;
+      if (clients[i].socket >= 0) {
+        shutdown(clients[i].socket, SHUT_RDWR);
+      }
+    }
+  }
+}
+
 void rtsp_server_stop(void) {
   server_running = false;
 

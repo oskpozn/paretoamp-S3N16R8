@@ -61,7 +61,10 @@ void pareto_ap2_publish_mdns(void) { mdns_airplay_init(); }
 
 void pareto_ap2_remove_mdns(void) { mdns_airplay_remove(); }
 
-void pareto_ap2_end_session(void) { audio_receiver_end_session(); }
+void pareto_ap2_end_session(void) {
+  rtsp_server_disconnect_clients();
+  audio_receiver_end_session();
+}
 
 void pareto_ap2_set_volume_db(float volume_db) { airplay_set_volume(volume_db); }
 

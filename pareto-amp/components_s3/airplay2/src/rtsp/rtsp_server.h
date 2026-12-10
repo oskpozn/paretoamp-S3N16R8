@@ -27,6 +27,11 @@ esp_err_t rtsp_server_start(void);
 void rtsp_server_stop(void);
 
 /**
+ * Close any active RTSP client sessions without stopping the listener.
+ */
+void rtsp_server_disconnect_clients(void);
+
+/**
  * Set volume from AirPlay (in dB, range -144 to 0)
  * @param volume_db Volume in dB (0 = max, -144 = mute)
  */
