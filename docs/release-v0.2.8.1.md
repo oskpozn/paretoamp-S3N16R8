@@ -1,7 +1,12 @@
 # Release Notes — `v0.2.8.1` (ESP32-S3-N16R8)
 
 **Factory image:** `firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin` (`11,665,408` bytes, offset `0x0`)
-**SHA-256:** `9D5998934132B5B7B9BBBBBB1E56604B868588CF3B54B63E68369AF466936BA5`
+**SHA-256:** `5389BE5FE687BA7B918C1105C3781271BFDDD2BABF0C4F5E0661EDB53DC99167`
+
+## Refreshed Factory Build Updates (Since `385d64f`)
+- **Fallback AP Auto-Reconnect (`9bdcc4c`):** retries saved Wi-Fi every `60 s` while fallback AP is idle (`wifi_ap_rec`, default enabled, EN/PL Wi-Fi UI switch).
+- **Multi-Tap Encoder & Mechanical Media Switches (`9bdcc4c`, `10c05ae`):** configurable 2×/3×/4× encoder tap actions (`next`/`prev`/`pause`/`off`) plus optional `GPIO 16/17/18` active-LOW switches (`Prev`, `Pause/Hold-Stop`, `Next` to `GND`).
+- **Hostname / Friendly Name Edit Fix (`c3bd6cf`):** keeps live STA up on same-SSID validate (`markCurrentStaValidated()`), always reconnects after `probeCredentials()`, and preselects the joined SSID in `wifi.js`.
 
 ## Summary
 
