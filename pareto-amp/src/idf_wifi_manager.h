@@ -69,6 +69,12 @@ class WifiManager {
                         WifiProbeResult* out);
 
   /**
+   * Fast-path validation when already connected to the target STA with
+   * matching credentials — avoids tearing down the live Wi-Fi session.
+   */
+  bool markCurrentStaValidated(const char* ssid, const char* pass, WifiProbeResult* out);
+
+  /**
    * Persist the last successful probe into NVS and mark
    * `wifi_ever_connected_ok`. Returns false if no probe succeeded in this
    * boot (caller should 400). Does NOT reboot — the HTTP handler does.

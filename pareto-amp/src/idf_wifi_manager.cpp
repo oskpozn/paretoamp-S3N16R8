@@ -738,12 +738,38 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
   xEventGroupClearBits((EventGroupHandle_t)event_group_,
                        WIFI_CONNECTED_BIT | WIFI_GOT_IP_BIT | WIFI_FAIL_BIT);
 
-  if (!ok && saved.sta.ssid[0] != '\0' && !status_.ap_running) {
+  if (saved.sta.ssid[0] != '\0' && !status_.ap_running) {
     (void)esp_wifi_connect();
   }
 
   ESP_LOGI(TAG, "probe %s ssid='%s' reason=%s", ok ? "ok" : "fail", ssid, out->reason);
   return ok;
+}
+
+bool WifiManager::markCurrentStaValidated(const char* ssid, const char* pass,
+                                          WifiProbeResult* out) {
+  if (!status_.sta_connected || status_.ap_running || !ssid || ssid[0] == '\0') {
+    return false;
+  }
+  WifiProbeResult local{};
+  if (!out) out = &local;
+  *out = WifiProbeResult{};
+  std::strncpy(out->reason, "OK", sizeof(out->reason) - 1);
+  std::strncpy(out->detail, "already connected", sizeof(out->detail) - 1);
+  uint32_t ip = status_.sta_ip;
+  std::snprintf(out->ip, sizeof(out->ip), "%u.%u.%u.%u",
+                (unsigned)(ip & 0xff), (unsigned)((ip >> 8) & 0xff),
+                (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 24) & 0xff));
+  std::strncpy(probe_ssid_, ssid, sizeof(probe_ssid_) - 1);
+  probe_ssid_[sizeof(probe_ssid_) - 1] = '\0';
+  std::strncpy(probe_pass_, pass ? pass : "", sizeof(probe_pass_) - 1);
+  probe_pass_[sizeof(probe_pass_) - 1] = '\0';
+  std::strncpy(probe_ip_, out->ip, sizeof(probe_ip_) - 1);
+  probe_ip_[sizeof(probe_ip_) - 1] = '\0';
+  probe_ok_ = true;
+  probe_state_ = WifiProbeState::Ok;
+  ESP_LOGI(TAG, "validate fast-path ok (already connected to '%s', ip=%s)", ssid, out->ip);
+  return true;
 }
 
 bool WifiManager::commitValidated() {

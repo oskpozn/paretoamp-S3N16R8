@@ -2454,21 +2454,29 @@ static esp_err_t handle_post_wifi_validate(httpd_req_t* req) {
   strncpy(pass_buf, pass_in ? pass_in : "", sizeof(pass_buf) - 1);
   cJSON_Delete(body);
 
-  // Honour "(leave blank to keep current)" in the /wifi SPA when already on STA.
-  if (pass_buf[0] == '\0' && cfg) {
-    char saved_ssid[WIFI_SSID_MAX] = {0};
-    char saved_pass[WIFI_PASS_MAX] = {0};
-    if (cfg->getWifiSsid(saved_ssid, sizeof(saved_ssid)) &&
-        saved_ssid[0] != '\0' &&
-        strcmp(saved_ssid, ssid_buf) == 0 &&
-        cfg->getWifiPass(saved_pass, sizeof(saved_pass)) &&
-        saved_pass[0] != '\0') {
-      strncpy(pass_buf, saved_pass, sizeof(pass_buf) - 1);
-    }
+  // Honour "(leave blank to keep current)" in the /wifi SPA when already on STA,
+  // and skip tearing down the live Wi-Fi link if keeping the currently joined SSID/pass.
+  char saved_ssid[WIFI_SSID_MAX] = {0};
+  char saved_pass[WIFI_PASS_MAX] = {0};
+  const bool have_saved = cfg && cfg->getWifiSsid(saved_ssid, sizeof(saved_ssid)) &&
+                          saved_ssid[0] != '\0';
+  if (have_saved) {
+    (void)cfg->getWifiPass(saved_pass, sizeof(saved_pass));
+  }
+  if (pass_buf[0] == '\0' && have_saved && strcmp(saved_ssid, ssid_buf) == 0 &&
+      saved_pass[0] != '\0') {
+    strncpy(pass_buf, saved_pass, sizeof(pass_buf) - 1);
   }
 
   WifiProbeResult r{};
-  bool ok = s_wifi_mgr->probeCredentials(ssid_buf, pass_buf, 18000, &r);
+  bool ok = false;
+  if (have_saved && strcmp(saved_ssid, ssid_buf) == 0 &&
+      strcmp(saved_pass, pass_buf) == 0 &&
+      s_wifi_mgr->markCurrentStaValidated(ssid_buf, pass_buf, &r)) {
+    ok = true;
+  } else {
+    ok = s_wifi_mgr->probeCredentials(ssid_buf, pass_buf, 18000, &r);
+  }
   cJSON* out = cJSON_CreateObject();
   cJSON_AddBoolToObject(out, "ok", ok);
   cJSON_AddStringToObject(out, "reason", r.reason);

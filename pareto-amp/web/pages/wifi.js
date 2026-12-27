@@ -14,7 +14,7 @@
 // to the SSE state stream rather than polling so a flip from another tab
 // is reflected immediately.
 
-import { html, useEffect, useState } from "/vendor/htm-preact.mjs";
+import { html, useEffect, useRef, useState } from "/vendor/htm-preact.mjs";
 import { t, useLang } from "/i18n.js";
 
 // Wi-Fi power-save options. `value` matches the firmware's wire format
@@ -72,6 +72,7 @@ export default function Wifi({ api, toast }) {
   const [psBusy, setPsBusy] = useState(false);
   const [apReconn, setApReconn] = useState(true);
   const [apReconnBusy, setApReconnBusy] = useState(false);
+  const userPickedSsid = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +92,9 @@ export default function Wifi({ api, toast }) {
               ? s.snapcast_host + (s.snapcast_port && s.snapcast_port !== 1704 ? `:${s.snapcast_port}` : "")
               : "",
           );
+          if (s.sta_connected && s.ssid && !userPickedSsid.current) {
+            setSsid(s.ssid);
+          }
           const hasUsb = s.supports_usb !== false;
           setSupportsUsb(hasUsb);
           setUsbAutoSwitch(
@@ -159,7 +163,13 @@ export default function Wifi({ api, toast }) {
       const r = await api.getWifiScan();
       const list = (r && r.networks) || [];
       setScan(list);
-      if (!ssid && list.length) setSsid(list[0].ssid);
+      if (list.length) {
+        setSsid((cur) => {
+          if (cur) return cur;
+          const joined = state && state.sta_connected && state.ssid;
+          return joined || list[0].ssid;
+        });
+      }
     } catch (e) {
       setScanErr(String(e));
       setScan([]);
@@ -299,12 +309,12 @@ export default function Wifi({ api, toast }) {
           ? html`<input
               type="text"
               value=${ssid}
-              onInput=${(e) => setSsid(e.target.value)}
+              onInput=${(e) => { userPickedSsid.current = true; setSsid(e.target.value); }}
               placeholder=${t("wifi.ssidPh")}
               style="width:100%" />`
           : html`<select
               value=${ssid}
-              onChange=${(e) => setSsid(e.target.value)}
+              onChange=${(e) => { userPickedSsid.current = true; setSsid(e.target.value); }}
               style="width:100%">
               ${(scan || []).map((n) => html`
                 <option value=${n.ssid}>
