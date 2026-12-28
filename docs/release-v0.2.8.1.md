@@ -1,10 +1,10 @@
 # Release Notes — `v0.2.8.1` (ESP32-S3-N16R8)
 
 **Factory image:** `firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin` (`11,665,408` bytes, offset `0x0`)
-**SHA-256:** `EAB1F84B9D083DF9F3A885B70CE19CE4CBB41DAFFE7FA2B1387D97D08598ABA2`
+**SHA-256:** `65D0716D5723BBCA857CF24210303565BBDD5F571CE31B5ED7D43E3E16C8F887`
 
 ## Refreshed Factory Build Updates (Since `ff79961`)
-- **Direct Switch & Cast Disconnect Tap Actions:** added selectable `USB`, `Snapcast`, and `Disconnect` options for 2×/3×/4× encoder taps (`idf_config_manager`, `idf_audio_arbitrator`, `idf_encoder`, `audio.js`, `i18n.js`). Switching to `USB`/`Snapcast` drops active Spotify/AirPlay/DLNA casts directly without muting the previous source.
+- **Direct Switch & Cast Disconnect Tap Actions:** added selectable `USB`, `Snapcast`, and `Disconnect` options for 2×/3×/4× encoder taps (`idf_config_manager`, `idf_audio_arbitrator`, `idf_encoder`, `audio.js`, `i18n.js`). Switching to `USB`/`Snapcast` automatically mutes the previous `USB`/`Snapcast` source and drops active Spotify/AirPlay/DLNA casts.
 
 ## Refreshed Factory Build Updates (Since `385d64f`)
 - **Fallback AP Auto-Reconnect (`9bdcc4c`):** retries saved Wi-Fi every `60 s` while fallback AP is idle (`wifi_ap_rec`, default enabled, EN/PL Wi-Fi UI switch).

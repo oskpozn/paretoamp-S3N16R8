@@ -424,10 +424,15 @@ bool switchToProtocol(VolProto target) {
       (prev_owner == ArbOwner::DLNA)       ? VolProto::DLNA :
       (prev_owner == ArbOwner::Spotify)    ? VolProto::Spotify : VolProto::Usb;
 
-  // Switch ownership directly without muting the previous source; active
-  // Spotify / AirPlay / DLNA casts are disconnected by requestOwnership().
+  // Switch ownership first so disallowed targets fail without muting the active
+  // source, and muting a departing Snapclient doesn't trigger a spurious MuteWait.
   if (!arbitrator().requestOwnership(target_owner, /*force_over_cast=*/true)) {
     return false;
+  }
+
+  if (!already && (prev_proto == VolProto::Usb || prev_proto == VolProto::Snapclient) &&
+      !volumeGetProtoMuted(prev_proto)) {
+    volumeCommitProto(prev_proto, volumeGetProtoPct(prev_proto), true, /*push_remote=*/true);
   }
 
   if (volumeGetProtoMuted(target)) {
