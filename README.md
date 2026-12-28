@@ -113,6 +113,7 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 | Amp Enable *(external Class-D only)* | **`GPIO7`** | Leave disconnected on UDA1334A breakouts |
 | EC11 `CLK` (`A`) / `DT` (`B`) / `SW` | **`GPIO12`** / **`GPIO13`** / **`GPIO14`** | Power breakouts from **`3.3V`** (never `5V`); internal pull-ups enabled |
 | Media switches *(optional, `INPUT_PULLUP` → `GND`)* | **`GPIO16`** / **`GPIO17`** / **`GPIO18`** | `Prev` (`16`) · `Pause/Play`, hold `≥700 ms` → `Stop` (`17`) · `Next` (`18`); works on Spotify & USB HID |
+| External WS2812B 8-LED stick *(optional, mirrors main LED)* | **`GPIO8`** (`IN`) · **`5V`** (`VCC`) · **`GND`** | Connect to **`IN`** (not `OUT`), optional `330 Ω` resistor on `IN` & `470 µF` cap on `5V`/`GND`; independent brightness slider (`15%` default) + 8-px volume bar |
 
 - **Onboard LEDs:** **WS2812B RGB (`GPIO 48`, `HAL_HAS_WS2812=1`)** for Color/Protocol status steering + **Red** = status/power · **Green** = UART0 TX (toggled via `Serial TX logs (green LED)` & `[Audio] 1s log`, always blinks during encoder Hold override) · **Blue** = flashing.
 
@@ -126,7 +127,7 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 
 Default `16 MB` factory binary (`bootloader` + `partitions_s3_16mb.csv` + `ota_data` + `app` + `3 MB` SPIFFS Web UI & 8 voice prompts):
 
-- **Newest / Default (`v0.2.8.1`, `48 kHz` Adaptive UAC2 `62/3 ms` + USB resume fix + Snapclient resampler + AP auto-reconnect + multi-tap/GPIO media buttons + direct USB/Snapcast/Disconnect taps + hostname edit fix + synced defaults + AirPlay 2 + EN/PL UI):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `65D0716D5723BBCA857CF24210303565BBDD5F571CE31B5ED7D43E3E16C8F887`)
+- **Newest / Default (`v0.2.8.1`, `48 kHz` Adaptive UAC2 `62/3 ms` + USB resume fix + Snapclient resampler + AP auto-reconnect + multi-tap/GPIO media buttons + direct USB/Snapcast/Disconnect taps + external 8-LED WS2812 stick + hostname edit fix + synced defaults + AirPlay 2 + EN/PL UI):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `DE9624BCC460981D48DEB4CB419B4F08A3726AD7821F20CDD4E780FD2299719D`)
 - All variants & checksums: [`firmware/README.md`](firmware/README.md) · [`firmware/SHA256SUMS.txt`](firmware/SHA256SUMS.txt)
 
 ```sh

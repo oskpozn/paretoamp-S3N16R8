@@ -130,6 +130,9 @@ static const char* NVS_KEY_LED_R         = "led_r";
 static const char* NVS_KEY_LED_G         = "led_g";
 static const char* NVS_KEY_LED_B         = "led_b";
 static const char* NVS_KEY_LED_BRI       = "led_bri";
+static const char* NVS_KEY_LED_EXT_BRI   = "led_ext_bri";
+static const char* NVS_KEY_LED_EXT_MODE  = "led_ext_mod";
+static const char* NVS_KEY_LED_EXT_MUTE  = "led_ext_mut";
 static const char* NVS_KEY_LED_USER      = "led_user";
 static const char* NVS_KEY_LED_MODE      = "led_mode";
 static const char* NVS_KEY_LED_PAT       = "led_pat";
@@ -149,6 +152,9 @@ static void loadDefaultLedSteering(Config& cfg) {
   cfg.led_g = 255;
   cfg.led_b = 255;
   cfg.led_bri = 31;
+  cfg.led_ext_bri = 15;
+  cfg.led_ext_mode = LedExtMode::Clone;
+  cfg.led_ext_mute_center = true;
   cfg.led_color_mode = LedColorMode::Protocol;
   cfg.led_user = false;
   cfg.led_pattern = LedPattern::Static;
@@ -558,6 +564,14 @@ bool ConfigManager::load() {
   if (nvs_get_u8(h, NVS_KEY_LED_BRI, &tmp8) == ESP_OK) {
     config_.led_bri = tmp8 > 100 ? 100 : tmp8;
   }
+  if (nvs_get_u8(h, NVS_KEY_LED_EXT_BRI, &tmp8) == ESP_OK) {
+    config_.led_ext_bri = tmp8 > 100 ? 100 : tmp8;
+  }
+  if (nvs_get_u8(h, NVS_KEY_LED_EXT_MODE, &tmp8) == ESP_OK &&
+      tmp8 <= static_cast<uint8_t>(LedExtMode::Volume)) {
+    config_.led_ext_mode = static_cast<LedExtMode>(tmp8);
+  }
+  config_.led_ext_mute_center = nvsGetBool(h, NVS_KEY_LED_EXT_MUTE, true);
   config_.led_user = nvsGetBool(h, NVS_KEY_LED_USER, false);
   if (nvs_get_u8(h, NVS_KEY_LED_MODE, &tmp8) == ESP_OK) {
     if (tmp8 <= static_cast<uint8_t>(LedColorMode::Rainbow)) {
@@ -971,6 +985,9 @@ bool ConfigManager::save() {
     nvs_set_u8(h, NVS_KEY_LED_G, config_.led_g);
     nvs_set_u8(h, NVS_KEY_LED_B, config_.led_b);
     nvs_set_u8(h, NVS_KEY_LED_BRI, config_.led_bri);
+    nvs_set_u8(h, NVS_KEY_LED_EXT_BRI, config_.led_ext_bri);
+    nvs_set_u8(h, NVS_KEY_LED_EXT_MODE, static_cast<uint8_t>(config_.led_ext_mode));
+    nvs_set_u8(h, NVS_KEY_LED_EXT_MUTE, config_.led_ext_mute_center ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_LED_USER, config_.led_user ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_LED_MODE, static_cast<uint8_t>(config_.led_color_mode));
     nvs_set_u8(h, NVS_KEY_LED_PAT, static_cast<uint8_t>(config_.led_pattern));
@@ -1275,6 +1292,21 @@ void ConfigManager::setLed(uint8_t r, uint8_t g, uint8_t b, uint8_t brightness) 
   config_.led_b = b;
   config_.led_bri = brightness > 100 ? 100 : brightness;
   config_.led_user = true;
+  markDirtyAudio();
+}
+
+void ConfigManager::setLedExtBrightness(uint8_t brightness) {
+  config_.led_ext_bri = brightness > 100 ? 100 : brightness;
+  markDirtyAudio();
+}
+
+void ConfigManager::setLedExtMode(LedExtMode mode) {
+  config_.led_ext_mode = (mode == LedExtMode::Volume) ? LedExtMode::Volume : LedExtMode::Clone;
+  markDirtyAudio();
+}
+
+void ConfigManager::setLedExtMuteCenter(bool en) {
+  config_.led_ext_mute_center = en;
   markDirtyAudio();
 }
 

@@ -6,7 +6,12 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `v0.2.8.1` (`main` & `feat/encoder`) — USB Underrun Fix, Snapclient Resampler, Synced Defaults & OpenWrt 2.4 GHz Tuning Guide
 
-> **Newest / Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `65D0716D5723BBCA857CF24210303565BBDD5F571CE31B5ED7D43E3E16C8F887`) — see also [release-v0.2.8.1.md](release-v0.2.8.1.md) and [instrukcja-flashowania-pl.md](instrukcja-flashowania-pl.md).
+> **Newest / Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `DE9624BCC460981D48DEB4CB419B4F08A3726AD7821F20CDD4E780FD2299719D`) — see also [release-v0.2.8.1.md](release-v0.2.8.1.md) and [instrukcja-flashowania-pl.md](instrukcja-flashowania-pl.md).
+
+- **External 8-LED WS2812B Stick (`GPIO8`, `feat/encoder`):**
+  - Dual RMT TX support (`48` symbols on `GPIO48` onboard + `144` symbols on `GPIO8` external 8-px stick, `HAL_WS2812_EXT_MAX_DUTY=50%`).
+  - Independent `ext_brightness` slider (`led_ext_bri`, default `15%`), **`Clone` / `Volume`** mode selector (`led_ext_mod`, default `Clone`), and **`On mute: center 4 LEDs red, outer keep protocol color`** tick (`led_ext_mut`, default `true`) in Overview EN/PL UI.
+  - Per-pixel cache prevents redundant RMT updates on static frames; documented wiring (`IN`, `VCC` `5V`, `GND`, `330 Ω` resistor, optional `470–1000 µF` cap & `74AHCT125` shifter).
 
 - **Multi-Tap Direct Protocol Switching & Cast Disconnect (`feat/encoder`):**
   - Added selectable `USB` (`usb`), `Snapcast` (`snapclient`), and `Disconnect` (`disconnect`) options to double/triple/quadruple encoder tap slots in firmware and EN/PL Web UI (existing defaults `Next`/`Prev`/`Pause` preserved).

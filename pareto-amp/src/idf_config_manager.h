@@ -105,6 +105,11 @@ enum class LedPattern : uint8_t {
   Breathing = 1,
 };
 
+enum class LedExtMode : uint8_t {
+  Clone = 0,
+  Volume = 1,
+};
+
 enum class LedProtoSlot : uint8_t {
   Spotify = 0,
   AirPlay = 1,
@@ -182,6 +187,9 @@ struct Config {
   uint8_t led_g;
   uint8_t led_b;
   uint8_t led_bri;
+  uint8_t led_ext_bri;
+  LedExtMode led_ext_mode;
+  bool led_ext_mute_center;
   bool led_user;
   LedColorMode led_color_mode;
   LedPattern led_pattern;
@@ -285,6 +293,12 @@ class ConfigManager {
   uint8_t getLedG() const { return config_.led_g; }
   uint8_t getLedB() const { return config_.led_b; }
   uint8_t getLedBrightness() const { return config_.led_bri; }
+  uint8_t getLedExtBrightness() const { return config_.led_ext_bri; }
+  void setLedExtBrightness(uint8_t brightness);
+  LedExtMode getLedExtMode() const { return config_.led_ext_mode; }
+  void setLedExtMode(LedExtMode mode);
+  bool getLedExtMuteCenter() const { return config_.led_ext_mute_center; }
+  void setLedExtMuteCenter(bool en);
   bool getLedUser() const { return config_.led_user; }
   LedColorMode getLedColorMode() const { return config_.led_color_mode; }
   LedPattern getLedPattern() const { return config_.led_pattern; }

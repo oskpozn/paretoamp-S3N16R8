@@ -127,8 +127,12 @@ export default function Overview({ api, navigate, toast }) {
   const [ledPattern, setLedPattern] = useState("static");
   const [ledColor, setLedColor] = useState("#ffffff");
   const [ledBri, setLedBri] = useState(30);
+  const [ledExtBri, setLedExtBri] = useState(15);
+  const [ledExtMode, setLedExtMode] = useState("clone");
+  const [ledExtMuteCenter, setLedExtMuteCenter] = useState(true);
   const [ledProtoColors, setLedProtoColors] = useState({});
   const ledDraggingBri = useRef(false);
+  const ledDraggingExtBri = useRef(false);
   const ledEchoUntil = useRef(0);
   const [nameDraft, setNameDraft] = useState("");
   const [nameBusy, setNameBusy] = useState(false);
@@ -143,11 +147,14 @@ export default function Overview({ api, navigate, toast }) {
   useEffect(() => {
     const stop = api.subscribeState((s) => {
       setState(s);
-      if (s.led && !ledDraggingBri.current && Date.now() >= ledEchoUntil.current) {
+      if (s.led && !ledDraggingBri.current && !ledDraggingExtBri.current && Date.now() >= ledEchoUntil.current) {
         if (s.led.color_mode) setLedColorMode(s.led.color_mode);
         if (s.led.pattern) setLedPattern(s.led.pattern);
         if (s.led.color) setLedColor(s.led.color);
         if (typeof s.led.brightness === "number") setLedBri(s.led.brightness);
+        if (typeof s.led.ext_brightness === "number") setLedExtBri(s.led.ext_brightness);
+        if (s.led.ext_mode) setLedExtMode(s.led.ext_mode);
+        if (typeof s.led.ext_mute_center === "boolean") setLedExtMuteCenter(s.led.ext_mute_center);
         if (s.led.protocol_colors) setLedProtoColors(s.led.protocol_colors);
       }
       if (!nameSeeded.current && s.device_name) {
@@ -499,6 +506,64 @@ export default function Overview({ api, navigate, toast }) {
               <span class="chip">${ledBri}%</span>
             </div>
           </div>
+          ${state.led.ext_present ? html`
+            <div style="margin-top:var(--sp-4); padding-top:var(--sp-3); border-top:1px solid var(--line)">
+              <div class="field">
+                <label class="field__label">${t("ov.led.extMode", { n: state.led.ext_count || 8 })}</label>
+                <div class="pill-group" role="group" aria-label=${t("ov.led.extMode", { n: state.led.ext_count || 8 })}>
+                  ${[
+                    { value: "clone",  labelKey: "ov.led.extMode.clone" },
+                    { value: "volume", labelKey: "ov.led.extMode.volume" },
+                  ].map((opt) => html`
+                    <button
+                      type="button"
+                      key=${opt.value}
+                      class=${"btn" + (ledExtMode === opt.value ? " btn--primary" : "")}
+                      aria-pressed=${ledExtMode === opt.value}
+                      onClick=${() => {
+                        setLedExtMode(opt.value);
+                        ledEchoUntil.current = Date.now() + 700;
+                        api.setLed({ ext_mode: opt.value }).catch((err2) => toast && toast(String(err2), "err"));
+                      }}>${t(opt.labelKey)}</button>
+                  `)}
+                </div>
+              </div>
+              <label class="row" style="gap:var(--sp-2); margin-top:var(--sp-3); cursor:pointer; font-size:var(--text-sm); color:var(--fg-0);">
+                <input
+                  type="checkbox"
+                  checked=${ledExtMuteCenter}
+                  onChange=${(e) => {
+                    const en = !!e.target.checked;
+                    setLedExtMuteCenter(en);
+                    ledEchoUntil.current = Date.now() + 700;
+                    api.setLed({ ext_mute_center: en }).catch((err2) => toast && toast(String(err2), "err"));
+                  }} />
+                <span>${t("ov.led.extMuteCenter")}</span>
+              </label>
+              <div class="field" style="margin-top:var(--sp-3)">
+                <label class="field__label" for="led-ext-bri">
+                  ${t("ov.led.extBrightness", { n: state.led.ext_count || 8 })}
+                </label>
+                <div class="row" style="gap:var(--sp-3)">
+                  <input id="led-ext-bri" class="slider" type="range" min="0" max="100"
+                         value=${ledExtBri}
+                         style=${`--fill:${ledExtBri}`}
+                         onInput=${(e) => {
+                           ledDraggingExtBri.current = true;
+                           setLedExtBri(parseInt(e.target.value, 10));
+                         }}
+                         onChange=${(e) => {
+                           ledDraggingExtBri.current = false;
+                           const v = parseInt(e.target.value, 10);
+                           setLedExtBri(v);
+                           ledEchoUntil.current = Date.now() + 700;
+                           api.setLed({ ext_brightness: v }).catch((err2) => toast && toast(String(err2), "err"));
+                         }} />
+                  <span class="chip">${ledExtBri}%</span>
+                </div>
+              </div>
+            </div>
+          ` : ""}
         ` : ""}
       </div>` : ""}
 

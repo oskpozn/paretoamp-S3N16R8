@@ -1,7 +1,10 @@
 # Release Notes — `v0.2.8.1` (ESP32-S3-N16R8)
 
 **Factory image:** `firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin` (`11,665,408` bytes, offset `0x0`)
-**SHA-256:** `65D0716D5723BBCA857CF24210303565BBDD5F571CE31B5ED7D43E3E16C8F887`
+**SHA-256:** `DE9624BCC460981D48DEB4CB419B4F08A3726AD7821F20CDD4E780FD2299719D`
+
+## Refreshed Factory Build Updates (Since `ece4cb8`)
+- **External 8-LED WS2812B Stick (`GPIO8`):** independent RMT TX channel (`48 + 144` symbols), independent brightness slider (`15%` default), **`Clone` / `Volume`** mode toggle, and **`On mute: center 4 LEDs red, outer keep protocol color`** checkbox (default enabled) on Overview (EN/PL), plus wiring guide.
 
 ## Refreshed Factory Build Updates (Since `ff79961`)
 - **Direct Switch & Cast Disconnect Tap Actions:** added selectable `USB`, `Snapcast`, and `Disconnect` options for 2×/3×/4× encoder taps (`idf_config_manager`, `idf_audio_arbitrator`, `idf_encoder`, `audio.js`, `i18n.js`). Switching to `USB`/`Snapcast` automatically mutes the previous `USB`/`Snapcast` source and drops active Spotify/AirPlay/DLNA casts.

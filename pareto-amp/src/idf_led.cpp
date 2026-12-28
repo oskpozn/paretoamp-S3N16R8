@@ -52,6 +52,13 @@ bool s_last_cleared = true;
 uint8_t s_last_r = 0;
 uint8_t s_last_g = 0;
 uint8_t s_last_b = 0;
+bool s_ext_last_cleared = true;
+uint8_t s_ext_last_r = 0;
+uint8_t s_ext_last_g = 0;
+uint8_t s_ext_last_b = 0;
+static constexpr uint16_t kMaxExtCachePx = 16;
+bool s_ext_cache_valid = false;
+uint32_t s_ext_last_px[kMaxExtCachePx] = {};
 
 void hw_set_rgb(uint8_t r, uint8_t g, uint8_t b, bool force) {
   if (r == 0 && g == 0 && b == 0) {
@@ -74,9 +81,108 @@ void hw_set_rgb(uint8_t r, uint8_t g, uint8_t b, bool force) {
   s_last_b = b;
 }
 
+void hw_set_ext_rgb(uint8_t r, uint8_t g, uint8_t b, bool force) {
+  if (!geelen_hal::ledExtPresent()) return;
+  if (r == 0 && g == 0 && b == 0) {
+    if (!s_ext_last_cleared || force) {
+      geelen_hal::ledExtClear();
+      s_ext_last_cleared = true;
+      s_ext_cache_valid = false;
+      s_ext_last_r = 0;
+      s_ext_last_g = 0;
+      s_ext_last_b = 0;
+    }
+    return;
+  }
+  if (!force && !s_ext_last_cleared && s_ext_cache_valid &&
+      r == s_ext_last_r && g == s_ext_last_g && b == s_ext_last_b) {
+    return;
+  }
+  geelen_hal::ledExtSetRgb(r, g, b);
+  s_ext_last_cleared = false;
+  s_ext_last_r = r;
+  s_ext_last_g = g;
+  s_ext_last_b = b;
+  const uint16_t ne = geelen_hal::ledExtPixelCount();
+  if (ne <= kMaxExtCachePx) {
+    const uint32_t packed = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+    for (uint16_t i = 0; i < ne; ++i) s_ext_last_px[i] = packed;
+    s_ext_cache_valid = true;
+  } else {
+    s_ext_cache_valid = false;
+  }
+}
+
+void hw_set_ext_pixels(const uint32_t* px, uint16_t ne, bool force) {
+  if (!geelen_hal::ledExtPresent() || ne == 0) return;
+  bool any_lit = false;
+  bool changed = force || !s_ext_cache_valid || ne > kMaxExtCachePx;
+  for (uint16_t i = 0; i < ne; ++i) {
+    if (px[i] != 0) any_lit = true;
+    if (i < kMaxExtCachePx && s_ext_last_px[i] != px[i]) changed = true;
+  }
+  if (!any_lit) {
+    if (!s_ext_last_cleared || force) {
+      geelen_hal::ledExtClear();
+      s_ext_last_cleared = true;
+      s_ext_cache_valid = false;
+      s_ext_last_r = s_ext_last_g = s_ext_last_b = 0;
+    }
+    return;
+  }
+  if (!changed) return;
+  for (uint16_t i = 0; i < ne; ++i) {
+    geelen_hal::ledExtSetPixel(i,
+                               (uint8_t)((px[i] >> 16) & 0xFFu),
+                               (uint8_t)((px[i] >> 8) & 0xFFu),
+                               (uint8_t)(px[i] & 0xFFu));
+    if (i < kMaxExtCachePx) s_ext_last_px[i] = px[i];
+  }
+  geelen_hal::ledExtRefresh();
+  s_ext_last_cleared = false;
+  s_ext_cache_valid = (ne <= kMaxExtCachePx);
+  // Invalidate uniform-RGB cache so switching back to clone always pushes.
+  s_ext_last_r = s_ext_last_g = s_ext_last_b = 0;
+}
+
+uint8_t scale_ext_boot(uint8_t c) {
+  const uint8_t bri = s_cfg ? s_cfg->getLedExtBrightness() : 15;
+  return (uint8_t)(((uint16_t)c * (uint16_t)bri) / 100u);
+}
+
+LedProtoSlot unmuted_proto_slot() {
+  switch (volumeActiveProto()) {
+    case VolProto::Spotify:    return LedProtoSlot::Spotify;
+    case VolProto::AirPlay:    return LedProtoSlot::AirPlay;
+    case VolProto::DLNA:       return LedProtoSlot::Dlna;
+    case VolProto::Usb:        return LedProtoSlot::Usb;
+    case VolProto::Snapclient:
+    default:                   return LedProtoSlot::Snapclient;
+  }
+}
+
+bool volume_overlay_active() {
+  const int64_t until = s_vol_until_us.load(std::memory_order_relaxed);
+  if (until <= 0) return false;
+  return esp_timer_get_time() < until;
+}
+
+uint8_t current_ext_volume_pct() {
+  if (volume_overlay_active()) {
+    return s_vol_pct.load(std::memory_order_relaxed);
+  }
+  if (!s_cfg) return 0;
+  if (s_cfg->getVolumeMode() == VolumeMode::Hardware) {
+    const uint8_t l = s_cfg->getVolumeL();
+    const uint8_t r = s_cfg->getVolumeR();
+    return l > r ? l : r;
+  }
+  return volumeGetProtoPct(volumeActiveProto());
+}
+
 void draw_volume_bar() {
   const uint16_t n = geelen_hal::ledPixelCount();
-  if (n == 0) return;
+  if (n <= 1) return;
   const bool muted = s_vol_muted.load(std::memory_order_relaxed);
   const uint8_t pct = muted ? 0 : s_vol_pct.load(std::memory_order_relaxed);
   const uint32_t scaled = (uint32_t)pct * (uint32_t)n;
@@ -90,12 +196,6 @@ void draw_volume_bar() {
   }
   geelen_hal::ledRefresh();
   s_last_cleared = false;
-}
-
-bool volume_overlay_active() {
-  const int64_t until = s_vol_until_us.load(std::memory_order_relaxed);
-  if (until <= 0) return false;
-  return esp_timer_get_time() < until;
 }
 
 // 0 at t=0, 255 at half period, 0 at period. HAL then scales by max duty.
@@ -128,13 +228,16 @@ LedRgb hue_to_rgb(uint16_t hue1536) {
 void apply_steering_frame(uint32_t anim_tick, uint16_t rainbow_hue, bool force) {
   if (!s_cfg) {
     hw_set_rgb(0, 0, 0, force);
+    hw_set_ext_rgb(0, 0, 0, force);
     return;
   }
   const LedColorMode mode = s_cfg->getLedColorMode();
   const LedPattern pat = s_cfg->getLedPattern();
   const uint8_t bri = s_cfg->getLedBrightness();
-  if (mode == LedColorMode::Off || bri == 0) {
+  const uint8_t ext_bri = s_cfg->getLedExtBrightness();
+  if (mode == LedColorMode::Off || (bri == 0 && ext_bri == 0)) {
     hw_set_rgb(0, 0, 0, force);
+    hw_set_ext_rgb(0, 0, 0, force);
     return;
   }
 
@@ -156,14 +259,62 @@ void apply_steering_frame(uint32_t anim_tick, uint16_t rainbow_hue, bool force) 
   }
 
   const float pat_k = (pat == LedPattern::Breathing) ? breath_scale(anim_tick) : 1.0f;
-  const float total_k = ((float)bri / 100.0f) * pat_k;
-  auto scale_ch = [total_k](uint8_t c) -> uint8_t {
-    const long v = lroundf((float)c * total_k);
+  auto scale_ch = [](uint8_t c, float k) -> uint8_t {
+    const long v = lroundf((float)c * k);
     if (v <= 0) return 0;
     if (v >= 255) return 255;
     return (uint8_t)v;
   };
-  hw_set_rgb(scale_ch(base.r), scale_ch(base.g), scale_ch(base.b), force);
+  const float main_k = ((float)bri / 100.0f) * pat_k;
+  hw_set_rgb(scale_ch(base.r, main_k), scale_ch(base.g, main_k), scale_ch(base.b, main_k), force);
+
+  if (geelen_hal::ledExtPresent()) {
+    const uint16_t ne = geelen_hal::ledExtPixelCount();
+    const float ext_k = ((float)ext_bri / 100.0f) * pat_k;
+    const LedExtMode ext_mode = s_cfg->getLedExtMode();
+    const bool mute_center = s_cfg->getLedExtMuteCenter();
+    const bool is_muted = volumeIsLiveMuted();
+
+    if (ext_bri == 0 || ne == 0) {
+      hw_set_ext_rgb(0, 0, 0, force);
+    } else if (is_muted && mute_center && ne >= 6 && ne <= kMaxExtCachePx) {
+      // Center 4 LEDs red (Muted colour); outer LEDs stay on the current unmuted protocol colour.
+      const LedRgb outer_src =
+          (mode == LedColorMode::Protocol) ? s_cfg->getLedProtoColor(unmuted_proto_slot()) : base;
+      const LedRgb mute_src = s_cfg->getLedProtoColor(LedProtoSlot::Muted);
+      const uint32_t outer_px = ((uint32_t)scale_ch(outer_src.r, ext_k) << 16) |
+                                ((uint32_t)scale_ch(outer_src.g, ext_k) << 8) |
+                                (uint32_t)scale_ch(outer_src.b, ext_k);
+      const uint32_t mute_px = ((uint32_t)scale_ch(mute_src.r, ext_k) << 16) |
+                               ((uint32_t)scale_ch(mute_src.g, ext_k) << 8) |
+                               (uint32_t)scale_ch(mute_src.b, ext_k);
+      const uint16_t c_start = (uint16_t)((ne - 4u) / 2u);
+      const uint16_t c_end = (uint16_t)(c_start + 4u);
+      uint32_t px[kMaxExtCachePx] = {};
+      for (uint16_t i = 0; i < ne; ++i) {
+        px[i] = (i >= c_start && i < c_end) ? mute_px : outer_px;
+      }
+      hw_set_ext_pixels(px, ne, force);
+    } else if (ext_mode == LedExtMode::Volume && ne > 1 && ne <= kMaxExtCachePx) {
+      const uint8_t pct = is_muted ? 0 : current_ext_volume_pct();
+      const uint32_t scaled = (uint32_t)pct * (uint32_t)ne;
+      const uint16_t full = (uint16_t)(scaled / 100u);
+      const uint8_t frac = (uint8_t)(scaled % 100u);
+      uint32_t px[kMaxExtCachePx] = {};
+      for (uint16_t i = 0; i < ne; ++i) {
+        float lv = 0.0f;
+        if (i < full) lv = 1.0f;
+        else if (i == full) lv = (float)frac / 100.0f;
+        const float k = ext_k * lv;
+        px[i] = ((uint32_t)scale_ch(base.r, k) << 16) |
+                ((uint32_t)scale_ch(base.g, k) << 8) |
+                (uint32_t)scale_ch(base.b, k);
+      }
+      hw_set_ext_pixels(px, ne, force);
+    } else {
+      hw_set_ext_rgb(scale_ch(base.r, ext_k), scale_ch(base.g, ext_k), scale_ch(base.b, ext_k), force);
+    }
+  }
 }
 
 bool want_bt_pairing() {
@@ -201,8 +352,8 @@ void led_task(void*) {
   bool overlay_was = false;
   for (;;) {
     Phase p = s_phase.load(std::memory_order_relaxed);
-    const bool overlay = volume_overlay_active() && p != Phase::Boot &&
-                         !(p == Phase::Wifi && !green_done);
+    const bool overlay = (geelen_hal::ledPixelCount() > 1) && volume_overlay_active() &&
+                         p != Phase::Boot && !(p == Phase::Wifi && !green_done);
     if (overlay) {
       overlay_was = true;
       draw_volume_bar();
@@ -225,6 +376,7 @@ void led_task(void*) {
         const uint8_t v = pulse_u8(pulse_t++);
         geelen_hal::ledSetRgb(v, 0, 0);
         s_last_cleared = false;
+        hw_set_ext_rgb(scale_ext_boot(v), 0, 0, true);
         vTaskDelay(kPulseTick);
         if (s_wifi_up.load(std::memory_order_relaxed)) {
           pulse_t = 0;
@@ -237,10 +389,12 @@ void led_task(void*) {
           const uint8_t v = pulse_u8(pulse_t++);
           geelen_hal::ledSetRgb(0, v, 0);
           s_last_cleared = false;
+          hw_set_ext_rgb(0, scale_ext_boot(v), 0, true);
           vTaskDelay(kPulseTick);
           if (pulse_t >= kPulsePeriodTicks) {
             green_done = true;
             hw_set_rgb(0, 0, 0, true);
+            hw_set_ext_rgb(0, 0, 0, true);
           }
           break;
         }
@@ -262,6 +416,7 @@ void led_task(void*) {
           const uint8_t v = pulse_u8(pulse_t++);
           geelen_hal::ledSetRgb(0, 0, v);
           s_last_cleared = false;
+          hw_set_ext_rgb(0, 0, scale_ext_boot(v), true);
           vTaskDelay(kPulseTick);
         }
         break;
@@ -277,7 +432,8 @@ void led_task(void*) {
         const LedColorMode mode = s_cfg ? s_cfg->getLedColorMode() : LedColorMode::Off;
         const LedPattern pat = s_cfg ? s_cfg->getLedPattern() : LedPattern::Static;
         const uint8_t bri = s_cfg ? s_cfg->getLedBrightness() : 0;
-        const bool animated = (mode != LedColorMode::Off && bri > 0) &&
+        const uint8_t ext_bri = s_cfg ? s_cfg->getLedExtBrightness() : 0;
+        const bool animated = (mode != LedColorMode::Off && (bri > 0 || ext_bri > 0)) &&
                               (mode == LedColorMode::Rainbow || pat == LedPattern::Breathing);
         if (animated) {
           anim_t++;
@@ -315,8 +471,9 @@ void ledBegin(ConfigManager* cfg) {
 #else
   xTaskCreatePinnedToCore(&led_task, "led", 3072, nullptr, 3, &s_led_task, 0);
 #endif
-  ESP_LOGI(TAG, "animator up (core 0, prio 3, count=%u)",
-           (unsigned)geelen_hal::ledPixelCount());
+  ESP_LOGI(TAG, "animator up (core 0, prio 3, count=%u, ext_count=%u)",
+           (unsigned)geelen_hal::ledPixelCount(),
+           (unsigned)geelen_hal::ledExtPixelCount());
 }
 
 const char* ledPhaseName() {
@@ -342,24 +499,27 @@ void ledNotifyStateChanged() {
 }
 
 void ledShowVolume(uint8_t pct, bool muted) {
-  if (geelen_hal::ledPixelCount() <= 1) return;
+  const bool main_bar = (geelen_hal::ledPixelCount() > 1);
+  const bool ext_bar = (geelen_hal::ledExtPixelCount() > 1 &&
+                        s_cfg && s_cfg->getLedExtMode() == LedExtMode::Volume);
+  if (!main_bar && !ext_bar) return;
   if (pct > 100) pct = 100;
   s_vol_pct.store(pct, std::memory_order_relaxed);
   s_vol_muted.store(muted, std::memory_order_relaxed);
   if (s_phase.load(std::memory_order_relaxed) == Phase::Boot) return;
-  s_vol_until_us.store(esp_timer_get_time() + kVolOverlayUs, std::memory_order_relaxed);
+  if (main_bar) {
+    s_vol_until_us.store(esp_timer_get_time() + kVolOverlayUs, std::memory_order_relaxed);
+  }
+  if (ext_bar) {
+    s_vol_until_us.store(esp_timer_get_time() + kVolOverlayUs, std::memory_order_relaxed);
+    s_user_dirty.store(true, std::memory_order_relaxed);
+    if (s_led_task) xTaskNotifyGive(s_led_task);
+  }
 }
 
 LedProtoSlot ledActiveProtoSlot(const ConfigManager* /*cfg*/) {
   if (volumeIsLiveMuted()) return LedProtoSlot::Muted;
-  switch (volumeActiveProto()) {
-    case VolProto::Spotify:    return LedProtoSlot::Spotify;
-    case VolProto::AirPlay:    return LedProtoSlot::AirPlay;
-    case VolProto::DLNA:       return LedProtoSlot::Dlna;
-    case VolProto::Usb:        return LedProtoSlot::Usb;
-    case VolProto::Snapclient:
-    default:                   return LedProtoSlot::Snapclient;
-  }
+  return unmuted_proto_slot();
 }
 
 LedRgb ledResolveActiveColor(const ConfigManager* cfg) {
@@ -433,6 +593,21 @@ bool ledPatternFromName(const char* name, LedPattern* out) {
   if (!name || !out) return false;
   if (std::strcmp(name, "static") == 0)    { *out = LedPattern::Static; return true; }
   if (std::strcmp(name, "breathing") == 0) { *out = LedPattern::Breathing; return true; }
+  return false;
+}
+
+const char* ledExtModeName(LedExtMode mode) {
+  switch (mode) {
+    case LedExtMode::Volume: return "volume";
+    case LedExtMode::Clone:
+    default:                 return "clone";
+  }
+}
+
+bool ledExtModeFromName(const char* name, LedExtMode* out) {
+  if (!name || !out) return false;
+  if (std::strcmp(name, "clone") == 0)  { *out = LedExtMode::Clone; return true; }
+  if (std::strcmp(name, "volume") == 0) { *out = LedExtMode::Volume; return true; }
   return false;
 }
 

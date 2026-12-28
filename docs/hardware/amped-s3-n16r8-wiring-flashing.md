@@ -21,7 +21,20 @@ See [amped-s3.md](amped-s3.md) for the short hardware profile and [Hardware vari
 | Amp Enable *(external amp only)* | **`GPIO7`** | `HAL_PIN_AMP_EN` (active HIGH) |
 | DAC `VIN` / `GND` | **`5V`** / **`GND`** | Common ground with ESP32-S3 |
 
-- **Onboard LEDs:** **Red** = status/power · **Green** = UART heartbeat (toggled by `[Audio] 1s log` in Web UI **Logs**) · **Blue** = flashing (`HAL_HAS_WS2812=0`, no WS2812 RGB LED).
+- **Onboard LEDs:** **WS2812B RGB (`GPIO48`, `HAL_HAS_WS2812=1`, 1 px)** = status/protocol colour · **Red** = status/power · **Green** = UART heartbeat (toggled by `[Audio] 1s log` / `Serial TX logs (green LED)` in Web UI **Logs**) · **Blue** = flashing.
+
+### Optional External WS2812B 8-LED Stick (`HAL_HAS_WS2812_EXT = 1`, Mirrors Main LED)
+
+An 8-LED WS2812B stick (commonly labelled `GND | IN/OUT | VCC | GND`) mirrors the onboard `GPIO48` status LED and adds an 8-pixel white volume bar overlay when adjusting volume. It uses its own RMT TX channel on **`GPIO8`** (splitting the S3's 192 RMT symbols into `48` for onboard + `144` for the 8-LED stick), so it has an **independent brightness slider** on the Overview page (default **`15%`**, dimmer than main `31%`, capped by `HAL_WS2812_EXT_MAX_DUTY=50%`). Leave unconnected if not populated — no config change needed.
+
+| WS2812 Stick Pad | ESP32-S3 Pin | Notes |
+| --- | --- | --- |
+| **`IN`** *(data input — NOT `OUT`!)* | **`GPIO8`** | `HAL_PIN_WS2812_EXT`; add a `330 Ω` series resistor close to `IN` |
+| **`VCC`** (`5V`) | **`5V`** | Optional `470–1000 µF` cap across `5V`/`GND` near the stick |
+| **`GND`** | **`GND`** | Either `GND` pad; shared ground with ESP32-S3 |
+| **`OUT`** *(data out)* | *(unconnected)* | Optional daisy-chain to another WS2812 strip |
+
+- **3.3 V logic note:** Short leads (`< 20–30 cm`) drive modern WS2812B / WS2812B-V5 sticks reliably from ESP32-S3 `3.3 V` GPIO. If the first LED flickers or shows wrong colours on an older 5 V-only strip, add a `74AHCT125` level shifter on `GPIO8 → IN`.
 
 ### EC11 Rotary Encoder (`HAL_HAS_ENCODER = 1`, Internal Pull-Ups Enabled)
 

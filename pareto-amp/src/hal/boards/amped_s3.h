@@ -55,6 +55,18 @@
 #define HAL_WS2812_MAX_DUTY 50
 #endif
 
+// ---- Optional external WS2812B 8-LED stick (mirrors main LED on GPIO 8) ---
+// Leave unconnected if not populated. Driven on its own RMT TX channel so
+// brightness can be dimmed independently of the onboard GPIO 48 LED.
+#define HAL_HAS_WS2812_EXT  1
+#define HAL_PIN_WS2812_EXT  GPIO_NUM_8
+#ifndef HAL_WS2812_EXT_COUNT
+#define HAL_WS2812_EXT_COUNT 8
+#endif
+#ifndef HAL_WS2812_EXT_MAX_DUTY
+#define HAL_WS2812_EXT_MAX_DUTY 50
+#endif
+
 // ---- EQ cap ---------------------------------------------------------------
 // Same 10-band ganged software PEQ as Amped-WROVER. No Unlink (docs/eq.md).
 #define HAL_EQ_MAX_BANDS_ACTIVE 10

@@ -225,6 +225,11 @@ static void add_led_json(cJSON* parent, ConfigManager* cfg) {
   format_hex_color(col, cfg->getLedR(), cfg->getLedG(), cfg->getLedB());
   cJSON_AddStringToObject(led, "color", col);
   cJSON_AddNumberToObject(led, "brightness", cfg->getLedBrightness());
+  cJSON_AddBoolToObject(led, "ext_present", geelen_hal::ledExtPresent());
+  cJSON_AddNumberToObject(led, "ext_count", (double)geelen_hal::ledExtPixelCount());
+  cJSON_AddNumberToObject(led, "ext_brightness", cfg->getLedExtBrightness());
+  cJSON_AddStringToObject(led, "ext_mode", ledExtModeName(cfg->getLedExtMode()));
+  cJSON_AddBoolToObject(led, "ext_mute_center", cfg->getLedExtMuteCenter());
   cJSON_AddStringToObject(led, "active_state", ledProtoSlotName(ledActiveProtoSlot(cfg)));
   const LedRgb active_rgb = ledResolveActiveColor(cfg);
   format_hex_color(col, active_rgb.r, active_rgb.g, active_rgb.b);
@@ -1102,6 +1107,15 @@ static esp_err_t handle_post_led(httpd_req_t* req) {
     return send_err_json(req, HTTPD_400_BAD_REQUEST, "pattern must be static|breathing");
   }
 
+  LedExtMode ext_mode = cfg->getLedExtMode();
+  const char* ext_mode_str = jstr(body, "ext_mode", nullptr);
+  if (ext_mode_str && !ledExtModeFromName(ext_mode_str, &ext_mode)) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST, "ext_mode must be clone|volume");
+  }
+  const cJSON* ext_mute_j = cJSON_GetObjectItemCaseSensitive(body, "ext_mute_center");
+  const bool ext_mute_center = cJSON_IsBool(ext_mute_j) ? cJSON_IsTrue(ext_mute_j) : cfg->getLedExtMuteCenter();
+
   uint8_t r = cfg->getLedR();
   uint8_t g = cfg->getLedG();
   uint8_t b = cfg->getLedB();
@@ -1143,6 +1157,9 @@ static esp_err_t handle_post_led(httpd_req_t* req) {
   int bri = jint(body, "brightness", cfg->getLedBrightness());
   if (bri < 0) bri = 0;
   if (bri > 100) bri = 100;
+  int ext_bri = jint(body, "ext_brightness", cfg->getLedExtBrightness());
+  if (ext_bri < 0) ext_bri = 0;
+  if (ext_bri > 100) ext_bri = 100;
   cJSON_Delete(body);
 
   if (reset_proto) {
@@ -1153,6 +1170,9 @@ static esp_err_t handle_post_led(httpd_req_t* req) {
       cfg->setLedProtoColor(static_cast<LedProtoSlot>(i), pmap_vals[i]);
     }
   }
+  cfg->setLedExtBrightness((uint8_t)ext_bri);
+  cfg->setLedExtMode(ext_mode);
+  cfg->setLedExtMuteCenter(ext_mute_center);
   cfg->setLedSteering(mode, pat, r, g, b, (uint8_t)bri);
   if (&on_led_changed) on_led_changed();
   stateStreamMarkDirty();

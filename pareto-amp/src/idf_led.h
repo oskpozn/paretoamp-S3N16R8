@@ -29,6 +29,8 @@ const char* ledColorModeName(LedColorMode mode);
 bool ledColorModeFromName(const char* name, LedColorMode* out);
 const char* ledPatternName(LedPattern pat);
 bool ledPatternFromName(const char* name, LedPattern* out);
+const char* ledExtModeName(LedExtMode mode);
+bool ledExtModeFromName(const char* name, LedExtMode* out);
 
 }  // namespace geelen_idf
 
