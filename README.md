@@ -126,7 +126,7 @@ Full wiring & verification walkthrough: [docs/hardware/amped-s3-n16r8-wiring-fla
 
 Default `16 MB` factory binary (`bootloader` + `partitions_s3_16mb.csv` + `ota_data` + `app` + `3 MB` SPIFFS Web UI & 8 voice prompts):
 
-- **Newest / Default (`v0.2.8.1`, `48 kHz` Adaptive UAC2 `62/3 ms` + USB resume fix + Snapclient resampler + AP auto-reconnect + multi-tap/GPIO media buttons + hostname edit fix + synced defaults + AirPlay 2 + EN/PL UI):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `5389BE5FE687BA7B918C1105C3781271BFDDD2BABF0C4F5E0661EDB53DC99167`)
+- **Newest / Default (`v0.2.8.1`, `48 kHz` Adaptive UAC2 `62/3 ms` + USB resume fix + Snapclient resampler + AP auto-reconnect + multi-tap/GPIO media buttons + direct USB/Snapcast/Disconnect taps + hostname edit fix + synced defaults + AirPlay 2 + EN/PL UI):** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `EAB1F84B9D083DF9F3A885B70CE19CE4CBB41DAFFE7FA2B1387D97D08598ABA2`)
 - All variants & checksums: [`firmware/README.md`](firmware/README.md) · [`firmware/SHA256SUMS.txt`](firmware/SHA256SUMS.txt)
 
 ```sh

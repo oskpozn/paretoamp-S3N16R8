@@ -74,12 +74,15 @@ static constexpr uint8_t kValidZeroMuteMask   = 0x1Fu;      // 5 protocols (0..4
 
 const char* mediaActionName(MediaAction a) {
   switch (a) {
-    case MediaAction::Pause: return "pause";
-    case MediaAction::Next:  return "next";
-    case MediaAction::Prev:  return "prev";
-    case MediaAction::Stop:  return "stop";
+    case MediaAction::Pause:      return "pause";
+    case MediaAction::Next:       return "next";
+    case MediaAction::Prev:       return "prev";
+    case MediaAction::Stop:       return "stop";
+    case MediaAction::SwitchUsb:  return "usb";
+    case MediaAction::SwitchSnap: return "snapclient";
+    case MediaAction::Disconnect: return "disconnect";
     case MediaAction::Off:
-    default:                 return "off";
+    default:                      return "off";
   }
 }
 
@@ -94,11 +97,20 @@ bool parseMediaActionStr(const char* s, MediaAction* out) {
     *out = MediaAction::Prev; return true;
   }
   if (!strcmp(s, "stop")) { *out = MediaAction::Stop; return true; }
+  if (!strcmp(s, "usb") || !strcmp(s, "switch_usb")) {
+    *out = MediaAction::SwitchUsb; return true;
+  }
+  if (!strcmp(s, "snap") || !strcmp(s, "snapclient") || !strcmp(s, "switch_snap")) {
+    *out = MediaAction::SwitchSnap; return true;
+  }
+  if (!strcmp(s, "disconnect") || !strcmp(s, "disc")) {
+    *out = MediaAction::Disconnect; return true;
+  }
   return false;
 }
 
 static MediaAction sanitizeMediaAction(uint8_t raw, MediaAction fallback) {
-  return (raw <= static_cast<uint8_t>(MediaAction::Prev)) ? static_cast<MediaAction>(raw) : fallback;
+  return (raw <= static_cast<uint8_t>(MediaAction::Disconnect)) ? static_cast<MediaAction>(raw) : fallback;
 }
 
 static uint8_t sanitizeEncStep(uint8_t pct, bool even_usb) {

@@ -384,7 +384,7 @@ bool AudioArbitrator::isEnabled() const {
   return s_enabled.load(std::memory_order_acquire);
 }
 
-bool AudioArbitrator::requestOwnership(ArbOwner requester) {
+bool AudioArbitrator::requestOwnership(ArbOwner requester, bool force_over_cast) {
   if (!s_active.load(std::memory_order_acquire) || !s_mutex) return true;
   const ArbOwner def = s_default_owner.load(std::memory_order_acquire);
   if (!isProtocolAllowed(requester, def)) {
@@ -408,8 +408,10 @@ bool AudioArbitrator::requestOwnership(ArbOwner requester) {
     return true;
   }
 
-  // Direct casts (AirPlay/DLNA/Spotify) have priority over Snapclient when USB is default.
-  if (def == ArbOwner::Usb && requester == ArbOwner::Snapclient && isDirectCast(prev_state)) {
+  // Direct casts (AirPlay/DLNA/Spotify) have priority over Snapclient when USB is default,
+  // unless the user explicitly forced a manual switch.
+  if (!force_over_cast && def == ArbOwner::Usb && requester == ArbOwner::Snapclient &&
+      isDirectCast(prev_state)) {
     xSemaphoreGive(s_mutex);
     return false;
   }

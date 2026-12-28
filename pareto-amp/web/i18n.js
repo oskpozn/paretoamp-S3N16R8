@@ -247,7 +247,7 @@ const MESSAGES = {
   "aud.beh.dblLabel": ["Multi-tap action window (< {ms} ms)", "Okno wielokliku akcji (< {ms} ms)"],
   "aud.beh.holdLabel": ["Hold threshold for opposite target (≥ {ms} ms)", "Czas przytrzymania dla drugiego trybu (≥ {ms} ms)"],
   "aud.tap.title": ["Multi-tap encoder actions", "Akcje wielokliku enkodera"],
-  "aud.tap.desc": ["Assign playback actions for double, triple, and quadruple clicks (works on Spotify Connect and USB Audio; AirPlay reverse control requires DACP and is not supported yet). Reuses the same action handler planned for physical buttons.", "Przypisz akcje odtwarzania dla dwukliku, trójkliku i czterokliku (działa w Spotify Connect i USB Audio; sterowanie wsteczne AirPlay wymaga DACP i nie jest jeszcze wspierane). Wykorzystuje ten sam mechanizm planowany dla przycisków fizycznych."],
+  "aud.tap.desc": ["Assign playback, direct protocol-switch, or cast-disconnect actions for double, triple, and quadruple clicks (playback works on Spotify Connect and USB Audio; USB / Snapcast switches directly and drops active Spotify / AirPlay / DLNA without muting; Disconnect drops active Spotify / AirPlay / DLNA). Reuses the same action handler planned for physical buttons.", "Przypisz akcje odtwarzania, przełączania protokołu lub rozłączenia strumienia dla dwukliku, trójkliku i czterokliku (sterowanie odtwarzaniem działa w Spotify Connect i USB Audio; USB / Snapcast przełącza bezpośrednio i rozłącza aktywne Spotify / AirPlay / DLNA bez wyciszania; Rozłącz kończy aktywną sesję Spotify / AirPlay / DLNA). Wykorzystuje ten sam mechanizm planowany dla przycisków fizycznych."],
   "aud.tap.double": ["Double tap", "Dwuklik (2×)"],
   "aud.tap.triple": ["Triple tap", "Trójklik (3×)"],
   "aud.tap.quad": ["Quadruple tap", "Czteroklik (4×)"],
@@ -255,6 +255,9 @@ const MESSAGES = {
   "aud.tap.actPause": ["Pause / Play", "Pauza / Graj"],
   "aud.tap.actNext": ["Skip next", "Następny"],
   "aud.tap.actPrev": ["Previous", "Poprzedni"],
+  "aud.tap.actUsb": ["USB", "USB"],
+  "aud.tap.actSnap": ["Snapcast", "Snapcast"],
+  "aud.tap.actDisc": ["Disconnect", "Rozłącz"],
 
   "aud.muteDisc.title": ["Encoder mute to disconnect", "Wyciszenie enkoderem do rozłączenia"],
   "aud.muteDisc.desc": ["Wait time after muting a protocol before returning to default audio. (Lowering software volume to 0% keeps the protocol connected)", "Czas oczekiwania po wyciszeniu protokołu przed powrotem do domyślnego źródła dźwięku. (Ściszenie programowe do 0% utrzymuje połączenie z protokołem)"],

@@ -16,6 +16,7 @@
 #if HAL_HAS_ENCODER
 
 #include "idf_a2dp_sink.h"
+#include "idf_audio_arbitrator.h"
 #include "idf_config_manager.h"
 #include "idf_led.h"
 #include "idf_logs.h"
@@ -184,6 +185,11 @@ void encoder_task(void*) {
     if (taps == 1) {
       do_mute_toggle(hw_target);
     } else if (taps >= 2 && taps <= 4 && s_cfg) {
+      if (dirty) {
+        persist_now(live_pct, live_muted, dirty_hw_target, dirty_proto,
+                    dirty_hw_target || dirty_proto != VolProto::Usb);
+        dirty = false;
+      }
       (void)encoderRunMediaAction(s_cfg->getEncTapAction(taps));
     }
   };
@@ -395,6 +401,67 @@ void encoder_task(void*) {
   }
 }
 
+bool switchToProtocol(VolProto target) {
+  if (!arbitrator().isActive()) {
+    ESP_LOGW(TAG, "manual switch -> %s skipped (arbitrator inactive)", volProtoName(target));
+    return false;
+  }
+  const ArbOwner def = arbitrator().defaultOwner();
+  if (target == VolProto::Usb && def != ArbOwner::Usb) {
+    ESP_LOGW(TAG, "manual switch -> usb skipped (not in USB auto-switch mode)");
+    return false;
+  }
+  const ArbOwner target_owner =
+      (target == VolProto::Usb) ? ArbOwner::Usb : ArbOwner::Snapclient;
+  const ArbState target_state =
+      (target == VolProto::Usb) ? ArbState::Usb : ArbState::Snapclient;
+  const ArbState prev_state = arbitrator().currentState();
+  const ArbOwner prev_owner = arbitrator().currentOwner();
+  const bool already = (prev_state == target_state);
+  const VolProto prev_proto =
+      (prev_owner == ArbOwner::Snapclient) ? VolProto::Snapclient :
+      (prev_owner == ArbOwner::AirPlay)    ? VolProto::AirPlay :
+      (prev_owner == ArbOwner::DLNA)       ? VolProto::DLNA :
+      (prev_owner == ArbOwner::Spotify)    ? VolProto::Spotify : VolProto::Usb;
+
+  // Switch ownership directly without muting the previous source; active
+  // Spotify / AirPlay / DLNA casts are disconnected by requestOwnership().
+  if (!arbitrator().requestOwnership(target_owner, /*force_over_cast=*/true)) {
+    return false;
+  }
+
+  if (volumeGetProtoMuted(target)) {
+    uint8_t pct = volumeGetProtoPct(target);
+    if (pct == 0 && volumeGetProtoZeroIsMute(target)) {
+      pct = volumeGetProtoPreZeroPct(target);
+    }
+    volumeCommitProto(target, pct, false, /*push_remote=*/true);
+  }
+
+  ESP_LOGI(TAG, "manual switch -> %s (prev=%s)", volProtoName(target),
+           already ? "same" : volProtoName(prev_proto));
+  return true;
+}
+
+bool disconnectActiveCast() {
+  if (!arbitrator().isActive()) return false;
+  const ArbState st = arbitrator().currentState();
+  const ArbOwner owner = arbitrator().currentOwner();
+  if (owner != ArbOwner::AirPlay && owner != ArbOwner::DLNA && owner != ArbOwner::Spotify) {
+    return false;
+  }
+  if (st != ArbState::AirPlay && st != ArbState::DLNA && st != ArbState::Spotify &&
+      st != ArbState::GraceWait) {
+    return false;
+  }
+  ESP_LOGI(TAG, "manual disconnect -> %s",
+           owner == ArbOwner::AirPlay ? "airplay"
+           : owner == ArbOwner::DLNA  ? "dlna"
+                                      : "spotify");
+  arbitrator().releaseOwnership(owner);
+  return true;
+}
+
 }  // namespace
 
 bool encoderRunMediaAction(MediaAction action) {
@@ -415,6 +482,12 @@ bool encoderRunMediaAction(MediaAction action) {
       if (spotifyIsActive()) return spotifyStopPlayback();
       if (usbAudioIsActive()) return usbAudioStop();
       return false;
+    case MediaAction::SwitchUsb:
+      return switchToProtocol(VolProto::Usb);
+    case MediaAction::SwitchSnap:
+      return switchToProtocol(VolProto::Snapclient);
+    case MediaAction::Disconnect:
+      return disconnectActiveCast();
     case MediaAction::Off:
     default:
       return false;

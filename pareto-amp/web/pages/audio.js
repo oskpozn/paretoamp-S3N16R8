@@ -1078,10 +1078,13 @@ export default function Audio({ api, toast }) {
             <span style="min-width: 118px; font-size: var(--text-sm); color: var(--fg-0);">${t(row.labelKey)}</span>
             <div class="seg" role="group" aria-label=${t(row.labelKey)}>
               ${[
-                { value: "off",   labelKey: "aud.tap.actOff" },
-                { value: "pause", labelKey: "aud.tap.actPause" },
-                { value: "next",  labelKey: "aud.tap.actNext" },
-                { value: "prev",  labelKey: "aud.tap.actPrev" },
+                { value: "off",        labelKey: "aud.tap.actOff" },
+                { value: "pause",      labelKey: "aud.tap.actPause" },
+                { value: "next",       labelKey: "aud.tap.actNext" },
+                { value: "prev",       labelKey: "aud.tap.actPrev" },
+                { value: "usb",        labelKey: "aud.tap.actUsb" },
+                { value: "snapclient", labelKey: "aud.tap.actSnap" },
+                { value: "disconnect", labelKey: "aud.tap.actDisc" },
               ].map((opt) => {
                 const active = (tapActs[row.slot] || "off") === opt.value;
                 return html`

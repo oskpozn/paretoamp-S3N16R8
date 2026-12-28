@@ -130,6 +130,9 @@ enum class MediaAction : uint8_t {
   Next = 2,
   Prev = 3,
   Stop = 4,
+  SwitchUsb = 5,
+  SwitchSnap = 6,
+  Disconnect = 7,
 };
 
 const char* mediaActionName(MediaAction a);

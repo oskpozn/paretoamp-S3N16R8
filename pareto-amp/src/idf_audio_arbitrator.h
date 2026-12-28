@@ -62,7 +62,7 @@ class AudioArbitrator {
   bool isEnabled() const;
   void applyMixer(bool airplay, bool dlna, bool spotify, bool snapclient);
 
-  bool requestOwnership(ArbOwner requester);
+  bool requestOwnership(ArbOwner requester, bool force_over_cast = false);
   void releaseOwnership(ArbOwner releaser);
   void onProtocolMuteChanged(ArbOwner owner, bool muted);
   bool isInMuteGrace(ArbOwner owner) const;
@@ -88,7 +88,7 @@ class AudioArbitrator {
   void setEnabled(bool) {}
   bool isEnabled() const { return false; }
   void applyMixer(bool, bool, bool, bool) {}
-  bool requestOwnership(ArbOwner r) { return r == ArbOwner::Snapclient; }
+  bool requestOwnership(ArbOwner r, bool = false) { return r == ArbOwner::Snapclient; }
   void releaseOwnership(ArbOwner) {}
   void onProtocolMuteChanged(ArbOwner, bool) {}
   bool isInMuteGrace(ArbOwner) const { return false; }

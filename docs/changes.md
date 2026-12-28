@@ -6,7 +6,11 @@ Consolidated release and implementation history for the **ESP32-S3-N16R8 (16 MB 
 
 ## `v0.2.8.1` (`main` & `feat/encoder`) — USB Underrun Fix, Snapclient Resampler, Synced Defaults & OpenWrt 2.4 GHz Tuning Guide
 
-> **Newest / Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `5389BE5FE687BA7B918C1105C3781271BFDDD2BABF0C4F5E0661EDB53DC99167`) — see also [release-v0.2.8.1.md](release-v0.2.8.1.md) and [instrukcja-flashowania-pl.md](instrukcja-flashowania-pl.md).
+> **Newest / Default factory image:** [`firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin`](../firmware/S3N16R8-USB-Audio-Autoswitch-48k-v0.2.8.1.bin) (`11,665,408` bytes, SHA-256 `EAB1F84B9D083DF9F3A885B70CE19CE4CBB41DAFFE7FA2B1387D97D08598ABA2`) — see also [release-v0.2.8.1.md](release-v0.2.8.1.md) and [instrukcja-flashowania-pl.md](instrukcja-flashowania-pl.md).
+
+- **Multi-Tap Direct Protocol Switching & Cast Disconnect (`feat/encoder`):**
+  - Added selectable `USB` (`usb`), `Snapcast` (`snapclient`), and `Disconnect` (`disconnect`) options to double/triple/quadruple encoder tap slots in firmware and EN/PL Web UI (existing defaults `Next`/`Prev`/`Pause` preserved).
+  - `USB` / `Snapcast` force-switch ownership (`requestOwnership(..., true)`) and disconnect any active Spotify/AirPlay/DLNA cast without muting the previous source (unmuting the target if it was muted); `Disconnect` releases any active/grace-wait direct cast back to default owner.
 
 - **Wi-Fi Fallback Auto-Reconnect, Media Controls & Hostname Edit Fix (`9bdcc4c`, `10c05ae`, `c3bd6cf`):**
   - Added `60 s` fallback AP auto-reconnect (`wifi_ap_rec`, default `true`, guarded by saved STA + `wifi_ever_connected_ok`, `!probing_`, and `0` AP clients) with EN/PL Wi-Fi UI toggle.
